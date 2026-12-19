@@ -1,5 +1,7 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import { createHash } from 'node:crypto';
+import type { ContextHandoff, DelegatedTenant } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import type * as vscode from 'vscode';
 import type { XCSHClient } from '../api/client';
 
@@ -8,6 +10,8 @@ export interface XCSHContext {
   apiUrl: string;
   apiToken: string;
   defaultNamespace: string;
+  delegatedAccess?: true;
+  delegatedTenant?: DelegatedTenant;
   env?: Record<string, string>;
   sensitiveKeys?: string[];
   knowledgeSources?: KnowledgeSource[];
@@ -30,13 +34,20 @@ interface ContextMetadata {
   rotateAfterDays?: number;
 }
 
+/** Resource document and Explorer handles are bound to the verified tenant. */
+export function activeContextLocator(context: XCSHContext): string {
+  const identity = [context.apiUrl, context.delegatedTenant?.tenantId ?? null];
+  const scope = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  return `${context.name}.${scope}`;
+}
+
 export type TokenHealth = 'ok' | 'expiring' | 'expired';
 
 export interface ContextManagerInterface {
   getActiveContext(): Promise<XCSHContext | null>;
   getContexts(): Promise<XCSHContext[]>;
   getClient(contextName: string): Promise<XCSHClient>;
-  resolveContext(workspaceFolder: string | undefined): Promise<import('./contextResolver').ResolvedContext | null>;
+  getHandoff?(): Promise<ContextHandoff & { revision: number }>;
   /** Whether the user has explicitly activated a context this session (session gate). */
   isSessionActivated(): boolean;
   onDidChangeContext: vscode.Event<void>;

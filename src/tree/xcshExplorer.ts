@@ -13,6 +13,7 @@ import {
   getPrerequisites,
   getResourceDomain,
   getResourceTypeTierRequirement,
+  isBuiltInNamespace,
   isResourceTypeAvailableForNamespace,
   isResourceTypePreview,
   RESOURCE_TYPES,
@@ -20,6 +21,7 @@ import {
 } from '../api/resourceTypes';
 import type { ContextManager } from '../config/contextManager';
 import type { XCSHContext } from '../config/contextTypes';
+import { activeContextLocator } from '../config/contextTypes';
 import {
   getDomainComplexity,
   getDomainMetadata,
@@ -89,7 +91,7 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
         if (available.has(name)) {
           nodes.push(
             new NamespaceNode(
-              { name, profileName: activeContext.name, isBuiltIn: true },
+              { name, profileName: activeContextLocator(activeContext), isBuiltIn: true },
               this.clientFactory,
               this.contextManager,
             ),
@@ -102,7 +104,7 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
       const activeNamespace = activeContext.defaultNamespace || 'default';
       nodes.push(
         new NamespaceNode(
-          { name: activeNamespace, profileName: activeContext.name, isActiveSelector: true },
+          { name: activeNamespace, profileName: activeContextLocator(activeContext), isActiveSelector: true },
           this.clientFactory,
           this.contextManager,
         ),
@@ -170,9 +172,10 @@ export class NamespaceNode implements XCSHTreeItem {
     const item = new vscode.TreeItem(this.data.name, vscode.TreeItemCollapsibleState.Collapsed);
     // The active/selectable tenant namespace carries the inline switch action; the
     // built-in root namespaces (system, shared) are fixed.
-    item.contextValue = this.data.isActiveSelector
-      ? TreeItemContext.NAMESPACE_ACTIVE
-      : TreeItemContext.NAMESPACE_BUILTIN;
+    const activeType = isBuiltInNamespace(this.data.name)
+      ? TreeItemContext.NAMESPACE_ACTIVE_BUILTIN
+      : TreeItemContext.NAMESPACE_ACTIVE;
+    item.contextValue = this.data.isActiveSelector ? activeType : TreeItemContext.NAMESPACE_BUILTIN;
     item.iconPath = new vscode.ThemeIcon(this.data.isActiveSelector ? 'folder-active' : 'folder');
     item.tooltip = `${vscode.l10n.t('Namespace name')}: ${this.data.name}`;
     return item;

@@ -60,6 +60,9 @@ function handleL10nBundle(msg: ExtensionMessage): void {
   }
 }
 
+on('worker_disconnected', () => {
+  createNewSession();
+});
 on('message_update', handleMessageUpdate);
 on('tool_execution_start', handleToolStart);
 on('tool_execution_end', handleToolEnd);

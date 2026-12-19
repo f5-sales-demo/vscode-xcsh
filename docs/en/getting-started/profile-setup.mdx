@@ -1,93 +1,48 @@
 ---
-title: Profile and Context Setup
-description: Configure authentication credentials, tenant endpoints, and multi-tier context resolution for F5 Distributed Cloud.
-sidebar:
-  order: 2
+title: Configure F5 XC connections
+description: Save, verify, and restore F5 Distributed Cloud connections in VS Code and Kiro.
 ---
 
-You connect the **F5 Distributed Cloud Tools** extension to your F5 Distributed Cloud (XC) environment by configuring authentication profiles. The extension supports both API tokens and PKCS#12 (`.p12`) client certificates with secure credential storage and multi-tier context resolution.
+Open the **Contexts** view and choose **Add Context**. Enter the operating
+tenant’s HTTPS URL and API token. xcsh verifies the connection and saves it
+under a UUID in `~/.config/xcsh/contexts/`, or
+`$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
+profiles. Keep the profile files private.
 
-## 3-Tier Context Resolution
+Select a profile to verify and apply it in the current workspace. For a
+Delegated Access profile, choose its operating tenant or a managed tenant.
+The editor remembers the last verified profile, tenant, and namespace for
+each workspace and verifies them on reload. Select a profile again if its
+saved endpoint or tenant is unavailable.
 
-The extension resolves configuration parameters and credentials using a 3-tier hierarchy, ordered from highest to lowest precedence:
+## Manage a connection
 
-```text
-+-------------------------------------------------------------------------+
-|                        Tier 1: Environment Variables                    |
-|  VES_P12_BUNDLE, VES_P12_PASSWORD, VOLT_API_URL, VOLT_TENANT, etc.     |
-+------------------------------------+------------------------------------+
-                                     | (overrides)
-                                     v
-+-------------------------------------------------------------------------+
-|                     Tier 2: Workspace Local Contexts                    |
-|  .xcsh/contexts/*.json (project-scoped configuration files)             |
-+------------------------------------+------------------------------------+
-                                     | (overrides)
-                                     v
-+-------------------------------------------------------------------------+
-|                      Tier 3: Global User Storage                        |
-|  VS Code SecretStorage (encrypted OS keychain / XDG keyring)            |
-+-------------------------------------------------------------------------+
-```
+- **Edit Context** changes the operating URL or rotates the API token. A
+  changed URL requires a new token.
+- **Validate Context** checks the API token against the saved endpoint.
+- **Manage Context Env** sets profile environment values, including optional
+  web-console credentials.
+- **Manage SCIM Credential** sets, validates, or removes the separate SCIM
+  Bearer token on a saved profile. Validation reports the result of a one-item
+  Users request. Replacing or deleting the profile retires the SCIM credential.
+- **Migrate Legacy Context** converts an earlier named profile, SecretStorage
+  placeholder, or trusted workspace link. The editor verifies the replacement
+  and asks before moving inline workspace credentials into the shared store.
 
-1. **Environment Variables (`env`)**: Environment variables in your execution shell take highest precedence. When present, they automatically configure an ephemeral active context.
-2. **Workspace-Local Contexts (`local`)**: Stored under the `.xcsh/contexts/` directory within your workspace root. Use this tier for project-specific configurations.
-3. **Global User Storage (`global`)**: Managed securely by the extension using Visual Studio Code `SecretStorage`. Sensitive tokens and certificate passwords encrypt directly into your operating system's keychain (or XDG-compliant keyring on Linux).
+## Work in a namespace
 
-## Authentication Methods
+Use **Select Active Namespace** in Explorer. Your choice applies to the
+current workspace session. Use **Create Namespace** or **Edit Namespace
+Description** to review and apply a change. **Delete Namespace** shows the
+tenant and namespace before cascade deletion. A confirmed deletion of the
+active namespace switches the selection to `default`.
 
-F5 Distributed Cloud APIs support two primary authentication methods:
+When XC returns an ambiguous write result, the editor checks the namespace and
+inventory. Refresh the scope before deciding whether to review a new change.
 
-- **API Token**: A long-lived Bearer token generated within the F5 XC Console under **Administration** > **Personal Management** > **Credentials**.
-- **PKCS#12 Client Certificate**: A cryptographic bundle (`.p12` or `.pfx`) containing your client certificate and private key, protected by a passphrase.
+## Use xcsh chat and the terminal
 
-## Add a Profile Using the UI
-
-To add a new connection profile through the Visual Studio Code interface:
-
-1. Open the **F5 Distributed Cloud Tools** view container from the Activity Bar.
-2. In the **Profiles** view, select the **Add Profile** (`+`) action button.
-3. Select your authentication method: **API Token** or **PKCS#12 Certificate**.
-4. Enter the required connection parameters when prompted:
-   - **Context Name**: A unique descriptive identifier (for example, `prod-us-east`).
-   - **Tenant URL**: Your tenant base URL (for example, `https://example-corp.console.ves.volterra.io`).
-   - **Tenant Name**: Your organization tenant identifier (for example, `example-corp`).
-   - **Default Namespace**: The default target namespace for API operations (for example, `default` or `production`).
-   - **Credential**: Enter your API token string or browse to your `.p12` certificate file and provide the decryption password.
-5. Visual Studio Code securely stores the credentials in `SecretStorage`.
-
-## Validate Profile Connectivity
-
-After configuring a profile, verify that the extension can authenticate against your F5 Distributed Cloud tenant:
-
-1. In the **Profiles** view, locate your newly created profile.
-2. Right-click the profile name and select **Validate Context**.
-3. The extension performs a test API request. A notification confirms successful authentication or details the returned error code.
-
-## Manage Context Environment Variables
-
-You can inject custom environment variables specific to an individual context (for example, targeting custom endpoints or debug flags):
-
-1. Right-click the profile in the **Profiles** view and select **Manage Context Env**.
-2. Define key-value pairs formatted as JSON.
-3. These variables apply whenever that profile activates.
-
-## Switch Namespaces
-
-Each profile operates within a default namespace. To change the active namespace:
-
-1. In the **Profiles** view, right-click the active profile and select **Switch Namespace**.
-2. Select an existing namespace from the dropdown list or enter a custom namespace identifier.
-3. The **Explorer** view refreshes to show resources scoped to the newly selected namespace.
-
-## Session Activation Gating
-
-To prevent accidental queries against unintended tenants, persisted profiles require explicit session activation. Select the radio button or double-click a profile in the **Profiles** view to activate it for your current Visual Studio Code session.
-
-## Clear Authentication Cache
-
-If you rotate your API token or renew a client certificate:
-
-1. Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`).
-2. Run **xcsh: Clear Auth Cache**.
-3. The extension purges cached authentication tokens and forces re-authentication on the next API call.
+The editor’s Contexts and Explorer views run in the extension host. The
+optional xcsh worker and integrated terminal need a CLI that supports the
+editor context protocol. The editor passes the verified profile, tenant and
+namespace selection, and the CLI verifies it from the shared store.

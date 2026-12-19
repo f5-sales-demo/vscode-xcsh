@@ -11,7 +11,6 @@ import {
   getResourceTypeByApiPath,
   getServerDefaultFields,
   getSideEffects,
-  isBuiltInNamespace,
   RESOURCE_TYPES,
   requiresConfirmation,
 } from '../api/resourceTypes';
@@ -571,73 +570,6 @@ export function registerCrudCommands(
         showInfo(vscode.l10n.t('Deleted {0}: {1}', getLocalizedDisplayName(data.resourceType.displayName), data.name));
         explorer.refresh();
       }, 'Delete resource');
-    }),
-  );
-
-  // DELETE NAMESPACE - Delete namespace and all resources (cascade delete)
-  context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.deleteNamespace', async (node: NamespaceNode) => {
-      await withErrorHandling(async () => {
-        const data = node.getData();
-
-        // Defense in depth: verify this is not a built-in namespace
-        if (isBuiltInNamespace(data.name)) {
-          showWarning(vscode.l10n.t('Cannot delete built-in namespace "{0}".', data.name));
-          return;
-        }
-
-        const client = await contextManager.getClient(data.profileName);
-
-        // Build the DELETE API path for RBAC check
-        const deletePath = `/api/web/namespaces/${data.name}/cascade_delete`;
-
-        // Check RBAC permissions before showing confirmation
-        // Use the target namespace for permission evaluation
-        const hasPermission = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Checking permissions...'),
-            cancellable: false,
-          },
-          async () => {
-            return client.checkApiAccess(data.name, [{ method: 'POST', path: deletePath }]);
-          },
-        );
-
-        if (!hasPermission) {
-          showWarning(vscode.l10n.t('Permission denied: You do not have access to delete namespace "{0}".', data.name));
-          return;
-        }
-
-        // Confirm deletion with strong warning
-        const confirm = await vscode.window.showWarningMessage(
-          vscode.l10n.t('Are you sure you want to delete namespace "{0}"?', data.name) +
-            '\n\n' +
-            vscode.l10n.t(
-              'WARNING: This will permanently delete ALL resources within this namespace. This action cannot be undone.',
-            ),
-          { modal: true },
-          vscode.l10n.t('Delete Namespace'),
-        );
-
-        if (confirm !== vscode.l10n.t('Delete Namespace')) {
-          return;
-        }
-
-        await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Deleting namespace {0} and all resources...', data.name),
-            cancellable: false,
-          },
-          async () => {
-            await client.cascadeDeleteNamespace(data.name);
-          },
-        );
-
-        showInfo(vscode.l10n.t('Namespace deleted: {0}', data.name));
-        explorer.refresh();
-      }, 'Delete namespace');
     }),
   );
 

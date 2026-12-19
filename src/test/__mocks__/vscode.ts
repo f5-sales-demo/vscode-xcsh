@@ -179,7 +179,21 @@ export const window = {
 };
 
 // Mock workspace
+export class RelativePattern {
+  constructor(
+    readonly base: unknown,
+    readonly pattern: string,
+  ) {}
+}
+
 export const workspace = {
+  isTrusted: true,
+  createFileSystemWatcher: jest.fn(() => ({
+    dispose: jest.fn(),
+    onDidCreate: jest.fn(() => ({ dispose: jest.fn() })),
+    onDidChange: jest.fn(() => ({ dispose: jest.fn() })),
+    onDidDelete: jest.fn(() => ({ dispose: jest.fn() })),
+  })),
   getConfiguration: jest.fn(() => ({
     get: jest.fn(),
     has: jest.fn(),

@@ -4,53 +4,44 @@ import * as vscode from 'vscode';
 import { ContextEditController } from '../../commands/contextEdit';
 import type { ContextManager } from '../../config/contextManager';
 
-const CONTEXT = {
-  name: 'candidate',
+const profile = {
+  name: 'saved-id',
   apiUrl: 'https://tenant.example.test',
-  apiToken: 'old-token',
+  apiToken: 'saved-token',
   defaultNamespace: 'default',
 };
 
-function manager(): ContextManager {
-  return {
-    getContexts: jest.fn().mockResolvedValue([CONTEXT]),
-    getContext: jest.fn().mockResolvedValue(CONTEXT),
-    updateContext: jest.fn().mockResolvedValue(undefined),
+function fixture() {
+  const updateContext = jest.fn().mockResolvedValue(undefined);
+  const manager = {
+    reviewContext: jest.fn().mockReturnValue({ context: profile, raw: 'reviewed' }),
+    updateContext,
   } as unknown as ContextManager;
+  return { updateContext, edit: new ContextEditController(manager) };
 }
 
-describe('ContextEditController', () => {
-  beforeEach(() => jest.clearAllMocks());
+test('passes the edited origin, masked replacement token and reviewed revision', async () => {
+  const { updateContext, edit } = fixture();
+  jest
+    .mocked(vscode.window.showInputBox)
+    .mockResolvedValueOnce('https://new.example.test')
+    .mockResolvedValueOnce('new-token');
+  await expect(edit.run(profile.name)).resolves.toBe(true);
+  expect(vscode.window.showInputBox).toHaveBeenLastCalledWith(expect.objectContaining({ password: true }));
+  expect(updateContext).toHaveBeenCalledWith(
+    profile.name,
+    { apiUrl: 'https://new.example.test', apiToken: 'new-token' },
+    'reviewed',
+  );
+});
 
-  it('accepts a context-name argument and saves a validated API URL', async () => {
-    const mgr = manager();
-    jest.mocked(vscode.window.showQuickPick).mockResolvedValueOnce({ label: 'API URL' });
-    jest.mocked(vscode.window.showInputBox).mockResolvedValueOnce('https://new.example.test/web/home');
-    const fetchImpl = jest.fn().mockResolvedValue(
-      new Response(JSON.stringify({ items: [] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    ) as unknown as typeof fetch;
-
-    await new ContextEditController(mgr, fetchImpl).run('candidate');
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    expect(jest.mocked(mgr.updateContext)).toHaveBeenCalledWith('candidate', {
-      apiUrl: 'https://new.example.test',
-    });
-    // A string target bypasses the context chooser.
-    expect(vscode.window.showQuickPick).toHaveBeenCalledTimes(1);
-  });
-
-  it('retains credentials when an API token edit fails validation', async () => {
-    const mgr = manager();
-    jest.mocked(vscode.window.showQuickPick).mockResolvedValueOnce({ label: 'API Token' });
-    jest.mocked(vscode.window.showInputBox).mockResolvedValueOnce('bad-token');
-    const fetchImpl = jest.fn().mockResolvedValue(new Response('{}', { status: 401 })) as unknown as typeof fetch;
-
-    await new ContextEditController(mgr, fetchImpl).run('candidate');
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    expect(jest.mocked(mgr.updateContext)).not.toHaveBeenCalled();
-    expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('Authentication failed'));
-  });
+test('retains the token at the same origin when the masked prompt is blank', async () => {
+  const { updateContext, edit } = fixture();
+  jest.mocked(vscode.window.showInputBox).mockResolvedValueOnce(profile.apiUrl).mockResolvedValueOnce('');
+  await expect(edit.run(profile.name)).resolves.toBe(true);
+  expect(updateContext).toHaveBeenCalledWith(
+    profile.name,
+    { apiUrl: profile.apiUrl, apiToken: profile.apiToken },
+    'reviewed',
+  );
 });

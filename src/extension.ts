@@ -7,6 +7,7 @@ import { registerCrudCommands } from './commands/crud';
 import { registerDiagramCommands } from './commands/diagram';
 import { registerExportCommands } from './commands/exportResource';
 import { registerFileOperationCommands } from './commands/fileOperations';
+import { registerNamespaceCommands } from './commands/namespace';
 import { registerObservabilityCommands } from './commands/observability';
 import { ContextManager } from './config/contextManager';
 import { CloudStatusDashboardProvider } from './providers/cloudStatusDashboardProvider';
@@ -37,7 +38,7 @@ export function activate(context: vscode.ExtensionContext): void {
   logger = getLogger();
   logger.info('extension.activation.started');
 
-  const contextManager = new ContextManager(context.secrets);
+  const contextManager = new ContextManager(context.secrets, context.workspaceState, context.globalState);
   const workspaceFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   contextManager.initFileWatcher(workspaceFolder());
   context.subscriptions.push(contextManager);
@@ -50,10 +51,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // Initialize tree view providers
   const explorerProvider = new XCSHExplorerProvider(contextManager, clientFactory);
   const contextProvider = new ContextProvider(contextManager);
-  contextProvider.setWorkspaceFolder(workspaceFolder());
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      contextProvider.setWorkspaceFolder(workspaceFolder());
       contextManager.initFileWatcher(workspaceFolder());
     }),
   );
@@ -226,6 +225,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerContextCommands(context, contextManager);
 
   // Register CRUD commands
+  registerNamespaceCommands(context, contextManager, explorerProvider);
   registerCrudCommands(context, explorerProvider, contextManager, fsProvider, viewProvider, describeProvider);
 
   // Register observability commands

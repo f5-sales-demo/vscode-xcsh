@@ -1,11 +1,10 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import * as vscode from 'vscode';
-import { checkGitTracking } from '../config/contextResolver';
 import type { ContextManagerInterface } from '../config/contextTypes';
-import { CURRENT_SCHEMA_VERSION, deriveTenantFromUrl, isInjectableContextEnvKey } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
 import { registerChatParticipant } from './chatParticipant';
+import { contextLaunchEnvironment, offerContextHandoffUpgrade, supportsContextHandoff } from './contextHandoff';
 import { HerdrBinding } from './herdrBinding';
 import { HOST_TOOL_DEFINITIONS, handleHostToolCall } from './hostTools';
 import { registerKiroChatCommands } from './kiroNativeChat';
@@ -32,15 +31,6 @@ function registerHostToolsOnBridge(bridge: XcshRpcBridge): void {
     .catch(() => {
       logger.warn('integration.activation.failed');
     });
-
-  bridge.onEvent('host_tool_call', (event) => {
-    const call = event as unknown as RpcHostToolCall;
-    void handleHostToolCall(call).then((result) => {
-      bridge.sendCommand(result as unknown as RpcCommand).catch(() => {
-        logger.error('host-tool.failed');
-      });
-    });
-  });
 }
 
 /**
@@ -108,132 +98,55 @@ export async function activateXcsh(
     }),
   );
 
-  const setEnvFromContext = async (): Promise<void> => {
-    // Use three-tier context resolution (env > local > global)
-    const resolved = await contextManager.resolveContext(getWorkspaceCwd());
-    if (!resolved) {
-      return;
-    }
-
-    // Session gate (parity with the TUI and the views): do NOT auto-load a
-    // persisted context (local/global pointer files) into the embedded shell until
-    // the user has explicitly activated one this session. The env tier
-    // (XCSH_API_URL/XCSH_API_TOKEN) is an explicit user choice and is always honored.
-    if (resolved.source !== 'env' && !contextManager.isSessionActivated()) {
-      logger.info('integration.context.unavailable');
-      return;
-    }
-
-    const ctx = resolved.context;
-
-    // Schema-version gate: refuse a context written by a newer schema this build
-    // can't safely interpret (mirrors the shell's compatible-version check).
-    if (typeof ctx.version === 'number' && ctx.version > CURRENT_SCHEMA_VERSION) {
-      logger.warn('integration.context.unavailable');
-      return;
-    }
-
-    const tenant = deriveTenantFromUrl(ctx.apiUrl);
-    const env: Record<string, string> = {
-      XCSH_API_URL: ctx.apiUrl,
-      XCSH_API_TOKEN: ctx.apiToken,
-      XCSH_NAMESPACE: ctx.defaultNamespace,
-      XCSH_CONTEXT_NAME: ctx.name,
-    };
-    if (tenant) {
-      env.XCSH_TENANT = tenant;
-    }
-    // Inject the context's generic env map (auth credentials like XCSH_USERNAME /
-    // XCSH_CONSOLE_PASSWORD, plus other XCSH_ demo vars). Allowlist: only
-    // XCSH_-namespaced, non-reserved keys reach the subprocess — a project-local
-    // context is untrusted input, so anything outside the XCSH_ namespace
-    // (LD_PRELOAD, NODE_OPTIONS, PATH, …) is refused. Mirrors the shell's
-    // #applyToSettings.
-    if (ctx.env) {
-      for (const [key, value] of Object.entries(ctx.env)) {
-        if (isInjectableContextEnvKey(key)) {
-          env[key] = value;
-        }
+  const rpcBridge = new XcshRpcBridge();
+  let warned = false;
+  let runningScope: string | undefined;
+  processManager.setLaunchEnvironment(async (binary) => {
+    if (!(await supportsContextHandoff(binary))) {
+      if (!warned) {
+        warned = true;
+        void offerContextHandoffUpgrade();
       }
+      return undefined;
     }
-    processManager.setEnvVars(env);
-
-    // Git-tracking safety: a project-local context file under .xcsh/contexts/
-    // may hold an API token; warn if it is tracked by git (matches the shell).
-    if (resolved.source === 'local') {
-      checkGitTracking(resolved.sourcePath)
-        .then((tracked) => {
-          if (tracked) {
-            logger.warn('integration.context.unavailable');
-          }
-        })
-        .catch(() => {
-          /* best-effort safety check */
-        });
-    }
-  };
-
-  await setEnvFromContext();
-  processManager.setCwd(getWorkspaceCwd());
-
-  // Start the process
-  await processManager.start();
-
-  // Wait for the process to be running before setting up RPC
-  const childProcess = processManager.getProcess();
-  if (!childProcess?.stdin || !childProcess?.stdout) {
-    logger.warn('integration.process.unavailable');
-    if (!usesNativeChat) {
-      const unavailable = () => {
-        void vscode.window.showWarningMessage(vscode.l10n.t('Install xcsh and reload the window to use chat.'));
-      };
-      for (const command of ['xcsh.xcsh.openPanel', 'xcsh.xcsh.newSession', 'xcsh.attachToChat']) {
-        extensionContext.subscriptions.push(vscode.commands.registerCommand(command, unavailable));
-      }
-    }
-    return;
-  }
-
-  // Create RPC bridge
-  const rpcBridge = new XcshRpcBridge(childProcess.stdin, childProcess.stdout);
-  rpcBridge.init();
+    warned = false;
+    const handoff = await contextManager.getHandoff?.();
+    runningScope = JSON.stringify([getWorkspaceCwd(), handoff]);
+    return contextLaunchEnvironment(handoff);
+  });
   extensionContext.subscriptions.push(rpcBridge);
+  rpcBridge.onEvent('host_tool_call', (event) => {
+    const call = event as unknown as RpcHostToolCall;
+    void handleHostToolCall(call).then((result) => {
+      rpcBridge.sendCommand(result as unknown as RpcCommand).catch(() => {
+        logger.error('host-tool.failed');
+      });
+    });
+  });
   extensionContext.subscriptions.push(
-    processManager.onDidSpawn((newProcess) => {
-      if (newProcess === childProcess || !newProcess.stdin || !newProcess.stdout) {
+    processManager.onDidSpawn((child) => {
+      if (!child.stdin || !child.stdout) {
         return;
       }
-      rpcBridge.reconnect(newProcess.stdin, newProcess.stdout);
+      rpcBridge.reconnect(child.stdin, child.stdout);
       registerHostToolsOnBridge(rpcBridge);
       rpcBridge.setLocale(vscode.env.language).catch(() => {});
     }),
-  );
-
-  // Listen for context changes and restart
-  extensionContext.subscriptions.push(
+    processManager.onDidChangeStatus((status) => {
+      if (status !== 'running') {
+        rpcBridge.disconnect();
+      }
+    }),
     contextManager.onDidChangeContext(async () => {
-      logger.info('context.changed');
-      await setEnvFromContext();
-      processManager.setCwd(getWorkspaceCwd());
-      await processManager.restart();
+      const next = JSON.stringify([getWorkspaceCwd(), await contextManager.getHandoff?.()]);
+      if (runningScope !== next) {
+        runningScope = next;
+        rpcBridge.disconnect();
+        processManager.setCwd(getWorkspaceCwd());
+        await processManager.restart();
+      }
     }),
   );
-
-  extensionContext.subscriptions.push(
-    vscode.workspace.onDidChangeWorkspaceFolders(async () => {
-      logger.info('context.changed');
-      processManager.setCwd(getWorkspaceCwd());
-      await processManager.restart();
-    }),
-  );
-
-  // Register host tools and handler
-  registerHostToolsOnBridge(rpcBridge);
-
-  // Set locale so xcsh responds in the user's display language
-  rpcBridge.setLocale(vscode.env.language).catch(() => {
-    logger.warn('integration.locale.failed');
-  });
 
   if (!usesNativeChat) {
     // Register Language Model Tools for agent mode
@@ -308,7 +221,6 @@ export async function activateXcsh(
   // Register restart command
   extensionContext.subscriptions.push(
     vscode.commands.registerCommand('xcsh.xcsh.restart', async () => {
-      await setEnvFromContext();
       processManager.setCwd(getWorkspaceCwd());
       await processManager.restart();
 
@@ -319,7 +231,8 @@ export async function activateXcsh(
 
   // Auto-start if configured
   if (config.get<boolean>('xcsh.autoStart', true)) {
-    // Process already started above; this is a no-op confirmation
+    processManager.setCwd(getWorkspaceCwd());
+    await processManager.start();
     logger.info('integration.activation.completed');
   }
 

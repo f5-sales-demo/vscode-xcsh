@@ -1,6 +1,15 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import * as https from 'node:https';
+import {
+  assertDelegatedRequest,
+  type DelegatedTenant,
+  isNamespaceName,
+  NAMESPACE_PATH,
+  type NamespaceWrite,
+  parseNamespaceInventory,
+  parseNamespaceObject,
+} from '@f5-sales-demo/xcsh-f5-core/contexts';
 import { XCSHApiError } from '../utils/errors';
 import { getLogger } from '../utils/logger';
 import type { AuthProvider } from './auth';
@@ -65,6 +74,7 @@ export interface RequestOptions {
   body?: unknown;
   queryParams?: Record<string, string | string[]>;
   timeout?: number;
+  signal?: AbortSignal;
 }
 
 /**
@@ -143,7 +153,11 @@ export class XCSHClient {
   private readonly logger = getLogger();
   private readonly defaultTimeout = 30000;
 
-  constructor(baseUrl: string, authProvider: AuthProvider) {
+  constructor(
+    baseUrl: string,
+    authProvider: AuthProvider,
+    private readonly scope?: { assertCurrent(): void; verifyRoute(): Promise<void>; delegatedTenant?: DelegatedTenant },
+  ) {
     // Normalize base URL (remove trailing slash)
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.authProvider = authProvider;
@@ -366,7 +380,57 @@ export class XCSHClient {
       path: API_ENDPOINTS.NAMESPACES,
     });
 
+    if (this.scope?.delegatedTenant && !parseNamespaceInventory(response, this.scope.delegatedTenant.tenantId)) {
+      throw new Error('The namespace inventory did not match the selected managed tenant.');
+    }
     return response.items || [];
+  }
+
+  async readNamespaceInventory(signal?: AbortSignal) {
+    const body = await this.request<unknown>({ method: 'GET', path: NAMESPACE_PATH, signal });
+    const inventory = parseNamespaceInventory(body, this.scope?.delegatedTenant?.tenantId);
+    if (!inventory) {
+      throw new Error('Namespace inventory is incomplete or invalid.');
+    }
+    return inventory;
+  }
+
+  async readNamespace(name: string, signal?: AbortSignal, tenantId = this.scope?.delegatedTenant?.tenantId) {
+    if (!isNamespaceName(name)) {
+      throw new Error('Invalid namespace name.');
+    }
+    try {
+      const body = await this.request<unknown>({ method: 'GET', path: `${NAMESPACE_PATH}/${name}`, signal });
+      const namespace = parseNamespaceObject(body, name, tenantId);
+      if (!namespace) {
+        throw new Error('The API returned an invalid namespace or a different target.');
+      }
+      return namespace;
+    } catch (error) {
+      if (error instanceof XCSHApiError && error.isNotFound && !error.isApiGroupNotFound) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async writeNamespace(write: NamespaceWrite, body: unknown, signal?: AbortSignal): Promise<number> {
+    if (!isNamespaceName(write.name)) {
+      throw new Error('Invalid namespace name.');
+    }
+    const objectPath = `${NAMESPACE_PATH}/${write.name}`;
+    const response = await this.send({
+      method: write.verb === 'update' ? 'PUT' : 'POST',
+      path:
+        write.verb === 'create'
+          ? NAMESPACE_PATH
+          : write.verb === 'delete'
+            ? `${objectPath}/cascade_delete`
+            : objectPath,
+      body,
+      signal,
+    });
+    return response.statusCode;
   }
 
   /**
@@ -491,45 +555,7 @@ export class XCSHClient {
    * Make an authenticated HTTP request
    */
   private async request<T>(options: RequestOptions): Promise<T> {
-    const { method, path, body, queryParams, timeout = this.defaultTimeout } = options;
-
-    // Build URL with query parameters
-    let fullPath = path;
-    if (queryParams && Object.keys(queryParams).length > 0) {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(queryParams)) {
-        if (Array.isArray(value)) {
-          for (const v of value) {
-            params.append(key, v);
-          }
-        } else {
-          params.append(key, value);
-        }
-      }
-      fullPath = `${path}?${params.toString()}`;
-    }
-
-    // A root-relative path beginning with `//` is parsed by the URL constructor as a
-    // protocol-relative authority and hijacks the host (`//api/...` -> host `api`).
-    // Collapse leading slashes for relative paths only; leave absolute URLs (and their
-    // query strings) untouched.
-    const safePath = /^[a-z][a-z0-9+.-]*:\/\//i.test(fullPath) ? fullPath : fullPath.replace(/^\/{2,}/, '/');
-    const url = new URL(safePath, this.baseUrl);
-    const headers = this.authProvider.getHeaders();
-    const agent = this.authProvider.getHttpsAgent();
-
-    const response = await this.httpRequest(
-      {
-        hostname: url.hostname,
-        port: url.port ? parseInt(url.port, 10) : 443,
-        path: url.pathname + url.search,
-        method,
-        headers,
-        agent,
-        timeout,
-      },
-      body,
-    );
+    const response = await this.send(options);
 
     // Handle response
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -554,6 +580,65 @@ export class XCSHClient {
     throw new XCSHApiError(response.statusCode, classification);
   }
 
+  private async send(options: RequestOptions): Promise<HttpResponse> {
+    const { method, path, body, queryParams, signal, timeout = this.defaultTimeout } = options;
+
+    // Build URL with query parameters
+    let fullPath = path;
+    if (queryParams && Object.keys(queryParams).length > 0) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(queryParams)) {
+        if (Array.isArray(value)) {
+          for (const v of value) {
+            params.append(key, v);
+          }
+        } else {
+          params.append(key, value);
+        }
+      }
+      fullPath = `${path}?${params.toString()}`;
+    }
+
+    // A root-relative path beginning with `//` is parsed by the URL constructor as a
+    // protocol-relative authority and hijacks the host (`//api/...` -> host `api`).
+    // Collapse leading slashes for relative paths only; leave absolute URLs (and their
+    // query strings) untouched.
+    const safePath = /^[a-z][a-z0-9+.-]*:\/\//i.test(fullPath) ? fullPath : fullPath.replace(/^\/{2,}/, '/');
+    const url = new URL(
+      this.scope?.delegatedTenant && safePath.startsWith('/') ? `${this.baseUrl}${safePath}` : safePath,
+      this.baseUrl,
+    );
+    if (this.scope) {
+      if (url.origin !== new URL(this.baseUrl).origin || url.username || url.password || url.hash) {
+        throw new Error('API request is outside the selected tenant origin.');
+      }
+      if (this.scope.delegatedTenant) {
+        // Check the raw request as well as the parsed URL so normalization cannot hide an escape.
+        assertDelegatedRequest(this.baseUrl, safePath.startsWith('/') ? `${this.baseUrl}${safePath}` : safePath);
+      }
+      this.scope.assertCurrent();
+      await this.scope.verifyRoute();
+      this.scope.assertCurrent();
+    }
+    signal?.throwIfAborted();
+    const headers = this.authProvider.getHeaders();
+    const agent = this.authProvider.getHttpsAgent();
+
+    return this.httpRequest(
+      {
+        hostname: url.hostname,
+        port: url.port ? parseInt(url.port, 10) : 443,
+        path: url.pathname + url.search,
+        method,
+        headers,
+        agent,
+        timeout,
+        signal,
+      },
+      body,
+    );
+  }
+
   /**
    * Low-level HTTP request using Node.js https module
    */
@@ -566,6 +651,7 @@ export class XCSHClient {
           chunks.push(chunk);
         });
 
+        res.on('error', () => reject(new Error('API response was interrupted')));
         res.on('end', () => {
           const responseBody = Buffer.concat(chunks).toString('utf-8');
           const headers: Record<string, string | string[] | undefined> = {};

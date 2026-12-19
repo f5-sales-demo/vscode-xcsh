@@ -251,18 +251,6 @@
         "icon": "$(symbol-variable)"
       },
       {
-        "command": "xcsh.switchNamespace",
-        "title": "%command.switchNamespace.title%",
-        "category": "xcsh",
-        "icon": "$(symbol-namespace)"
-      },
-      {
-        "command": "xcsh.renameContext",
-        "title": "%command.renameContext.title%",
-        "category": "xcsh",
-        "icon": "$(replace)"
-      },
-      {
         "command": "xcsh.validateContext",
         "title": "%command.validateContext.title%",
         "category": "xcsh",
@@ -564,6 +552,30 @@
         "title": "%command.xcsh.newSession.title%",
         "category": "xcsh",
         "icon": "$(add)"
+      },
+      {
+        "command": "xcsh.manageScimCredential",
+        "title": "Manage SCIM Credential",
+        "category": "xcsh",
+        "icon": "$(key)"
+      },
+      {
+        "command": "xcsh.migrateLegacyContext",
+        "title": "Migrate Legacy Context",
+        "category": "xcsh",
+        "icon": "$(history)"
+      },
+      {
+        "command": "xcsh.createNamespace",
+        "title": "Create Namespace",
+        "category": "xcsh",
+        "icon": "$(add)"
+      },
+      {
+        "command": "xcsh.updateNamespaceDescription",
+        "title": "Edit Namespace Description",
+        "category": "xcsh",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -597,6 +609,16 @@
           "command": "xcsh.cloudStatus.openExternal",
           "when": "view == xcsh.cloudStatus",
           "group": "navigation@3"
+        },
+        {
+          "command": "xcsh.migrateLegacyContext",
+          "when": "view == xcsh.profiles",
+          "group": "navigation@2"
+        },
+        {
+          "command": "xcsh.createNamespace",
+          "when": "view == xcsh.explorer && xcsh.hasActiveContext",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -614,16 +636,6 @@
           "command": "xcsh.manageContextEnv",
           "when": "view == xcsh.profiles && viewItem == context",
           "group": "1_profile@2"
-        },
-        {
-          "command": "xcsh.switchNamespace",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@3"
-        },
-        {
-          "command": "xcsh.renameContext",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@4"
         },
         {
           "command": "xcsh.validateContext",
@@ -677,12 +689,12 @@
         },
         {
           "command": "xcsh.selectActiveNamespace",
-          "when": "view == xcsh.explorer && viewItem == namespace.active",
+          "when": "view == xcsh.explorer && viewItem =~ /^namespace:active(?::builtin)?$/",
           "group": "inline"
         },
         {
           "command": "xcsh.deleteNamespace",
-          "when": "view == xcsh.explorer && viewItem == namespace.active",
+          "when": "view == xcsh.explorer && viewItem =~ /^namespace:active$/",
           "group": "1_namespace@1"
         },
         {
@@ -759,6 +771,16 @@
           "command": "xcsh.showQuotas",
           "when": "view == xcsh.subscription && viewItem == subscriptionQuotas",
           "group": "inline"
+        },
+        {
+          "command": "xcsh.manageScimCredential",
+          "when": "view == xcsh.profiles && viewItem == context",
+          "group": "1_profile@4"
+        },
+        {
+          "command": "xcsh.updateNamespaceDescription",
+          "when": "view == xcsh.explorer && viewItem =~ /namespace./",
+          "group": "1_namespace@3"
         }
       ],
       "explorer/context": [

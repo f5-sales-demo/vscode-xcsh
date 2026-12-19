@@ -137,13 +137,22 @@ export function registerLanguageModelProvider(
           }),
         );
 
-        token.onCancellationRequested(() => {
-          rpcBridge.abort();
-          cleanup();
-          resolve();
-        });
+        disposables.push(
+          rpcBridge.onEvent('worker_disconnected', () => {
+            cleanup();
+            reject(new Error(vscode.l10n.t('The xcsh chat worker changed scope.')));
+          }),
+          token.onCancellationRequested(() => {
+            rpcBridge.abort();
+            cleanup();
+            resolve();
+          }),
+        );
 
-        rpcBridge.prompt(promptText);
+        if (!rpcBridge.prompt(promptText)) {
+          cleanup();
+          reject(new Error(vscode.l10n.t('The xcsh chat worker is unavailable.')));
+        }
       });
     },
 
