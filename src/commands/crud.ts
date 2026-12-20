@@ -161,8 +161,9 @@ export function registerCrudCommands(
         // Create xcsh:// URI for the resource
         const uri = XCSHFileSystemProvider.createUri(data.profileName, data.namespace, data.resourceTypeKey, data.name);
 
-        // Clear any cached content to ensure fresh data
-        fsProvider.clearCache(uri);
+        if (!vscode.workspace.textDocuments.some((document) => document.uri.toString() === uri.toString())) {
+          fsProvider.clearCache(uri);
+        }
 
         // Open the document using the xcsh:// file system
         const doc = await vscode.workspace.openTextDocument(uri);

@@ -147,16 +147,18 @@ export async function prepareResourceMutation(
   const read = (signal: AbortSignal) => readResource(client, namedPath, { namespace, name }, route.notFound, signal);
   const preflight = async () => {
     const signal = AbortSignal.timeout(5000);
-    if (!(await client.readNamespace(namespace, signal))) {
+    const targetNamespace = await client.readNamespace(namespace, signal);
+    if (!targetNamespace) {
       assertCurrent();
       throw new ContextError(vscode.l10n.t('Namespace {0} was not found.', namespace));
     }
     assertCurrent();
     const resource = await read(signal);
     assertCurrent();
-    return resource;
+    return { namespaceUid: targetNamespace.uid, resource };
   };
-  const reviewed = await preflight();
+  const approved = await preflight();
+  const reviewed = approved.resource;
   if (
     request.reviewedConfiguration &&
     !isDeepStrictEqual(reviewed && { metadata: reviewed.metadata, spec: reviewed.spec }, request.reviewedConfiguration)
@@ -185,10 +187,11 @@ export async function prepareResourceMutation(
   let resource: Fields | undefined;
   const commit = async (): Promise<MutationStatus> => {
     assertCurrent();
-    const current = await preflight();
-    if (!isDeepStrictEqual(current, reviewed)) {
+    const latest = await preflight();
+    if (!isDeepStrictEqual(latest, approved)) {
       throw new ContextError(vscode.l10n.t('The resource changed during review. Refresh and review it again.'));
     }
+    const current = latest.resource;
     if (action === 'delete' && !current) {
       return 'deleted';
     }

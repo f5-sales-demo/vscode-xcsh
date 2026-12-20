@@ -61,6 +61,10 @@ test('a replaced namespace or edited object invalidates approval', async () => {
     throw new Error('scope changed');
   });
   await expect(staleScope.commit()).rejects.toThrow('scope changed');
+  client.readNamespace.mockResolvedValueOnce({ metadata: { name: namespace }, uid: 'before' });
+  const replacedNamespace = await prepare('update');
+  client.readNamespace.mockResolvedValueOnce({ metadata: { name: namespace }, uid: 'after' });
+  await expect(replacedNamespace.commit()).rejects.toThrow('changed during review');
   const staleObject = await prepare('update');
   client.customRequest.mockResolvedValueOnce({ ...configuration, resource_version: 'next' });
   await expect(staleObject.commit()).rejects.toThrow('changed during review');
