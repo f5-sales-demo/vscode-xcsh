@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import { ContextError } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import { getEnrichedErrorMessage } from '../api/resourceTypes';
 import { getLogger } from './logger';
@@ -140,13 +141,7 @@ export async function withErrorHandling<T>(
         const message = smartMessage || error.userFriendlyMessage;
         void vscode.window.showErrorMessage(`${context}: ${message}`);
       }
-    } else if (
-      error instanceof Error &&
-      error.name === 'ContextPersistenceError' &&
-      ['duplicate', 'migration', 'directory', 'context-write', 'active-pointer'].includes(
-        (error as Error & { stage?: string }).stage ?? '',
-      )
-    ) {
+    } else if (error instanceof ContextError) {
       void vscode.window.showErrorMessage(`${context}: ${error.message}`);
     } else {
       void vscode.window.showErrorMessage(vscode.l10n.t('{0}: An unexpected error occurred', context));

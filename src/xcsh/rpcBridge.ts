@@ -36,14 +36,14 @@ interface PendingCommand {
  */
 export class XcshRpcBridge implements vscode.Disposable {
   private readonly logger = getLogger();
-  private stdin: Writable;
-  private stdout: Readable;
+  private stdin?: Writable;
+  private stdout?: Readable;
   private rl: readline.Interface | null = null;
 
   private readonly pendingCommands = new Map<string, PendingCommand>();
   private readonly eventListeners = new Map<string, Set<EventHandler>>();
 
-  constructor(stdin: Writable, stdout: Readable) {
+  constructor(stdin?: Writable, stdout?: Readable) {
     this.stdin = stdin;
     this.stdout = stdout;
   }
@@ -52,7 +52,7 @@ export class XcshRpcBridge implements vscode.Disposable {
    * Initialize the readline interface for parsing JSONL from stdout.
    */
   init(): void {
-    if (this.rl) {
+    if (this.rl || !this.stdout) {
       return;
     }
 
@@ -79,6 +79,10 @@ export class XcshRpcBridge implements vscode.Disposable {
    * Send a command and wait for the correlated response.
    */
   async sendCommand(cmd: RpcCommand): Promise<RpcResponse> {
+    const stdin = this.stdin;
+    if (!stdin || stdin.destroyed) {
+      throw new Error('The xcsh worker is unavailable');
+    }
     const id = cmd.id ?? crypto.randomUUID();
     const toSend: RpcCommand = { ...cmd, id };
 
@@ -91,7 +95,7 @@ export class XcshRpcBridge implements vscode.Disposable {
       this.pendingCommands.set(id, { resolve, reject, timer });
 
       const line = `${JSON.stringify(toSend)}\n`;
-      this.stdin.write(line, (err) => {
+      stdin.write(line, (err) => {
         if (err) {
           clearTimeout(timer);
           this.pendingCommands.delete(id);
@@ -104,9 +108,13 @@ export class XcshRpcBridge implements vscode.Disposable {
   /**
    * Fire-and-forget: send a prompt to xcsh.
    */
-  prompt(text: string, options?: Record<string, unknown>): void {
+  prompt(text: string, options?: Record<string, unknown>): boolean {
+    if (!this.stdin || this.stdin.destroyed) {
+      return false;
+    }
     const cmd: RpcCommand = { type: 'prompt', message: text, ...options };
     this.stdin.write(`${JSON.stringify(cmd)}\n`);
+    return true;
   }
 
   /**
@@ -114,7 +122,7 @@ export class XcshRpcBridge implements vscode.Disposable {
    */
   abort(): void {
     const cmd: RpcCommand = { type: 'abort' };
-    this.stdin.write(`${JSON.stringify(cmd)}\n`);
+    this.stdin?.write(`${JSON.stringify(cmd)}\n`);
   }
 
   // ───────── convenience methods ─────────
@@ -293,7 +301,7 @@ export class XcshRpcBridge implements vscode.Disposable {
 
   // ───────── reconnection ─────────
 
-  reconnect(newStdin: Writable, newStdout: Readable): void {
+  disconnect(): void {
     for (const [, pending] of this.pendingCommands) {
       clearTimeout(pending.timer);
       pending.reject(new Error('Bridge reconnecting'));
@@ -301,7 +309,15 @@ export class XcshRpcBridge implements vscode.Disposable {
     this.pendingCommands.clear();
     this.rl?.close();
     this.rl = null;
+    this.stdin = undefined;
+    this.stdout = undefined;
+    this.dispatchEvent('worker_disconnected', { type: 'worker_disconnected' });
+  }
 
+  reconnect(newStdin: Writable, newStdout: Readable): void {
+    if (this.stdin) {
+      this.disconnect();
+    }
     this.stdin = newStdin;
     this.stdout = newStdout;
     this.init();

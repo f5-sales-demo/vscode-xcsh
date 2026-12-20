@@ -42,9 +42,9 @@ packaging uses hidden source maps.
 
 Copy authorized canonical profiles into the task store privately before launch.
 Never commit that store, editor logs, screenshots, credentials, or profile
-names. Preserve original profiles and active pointers. A reloaded editor lists
-persisted profiles but waits for explicit activation, matching xcsh's session
-gate.
+names. Preserve original profiles and active pointers. A reloaded editor verifies the last workspace selection before enabling XC
+operations. Use separate user-data directories to exercise isolated selections
+against the shared profiles.
 
 For editor-host tests, set `VSCODE_TEST_EXECUTABLE` to the installed executable
 (`/Applications/Visual Studio Code.app/Contents/MacOS/Code` or

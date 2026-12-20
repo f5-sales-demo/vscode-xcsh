@@ -86,6 +86,7 @@ export class XcshProcessManager implements vscode.Disposable {
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
   private lifecycle: Promise<void> = Promise.resolve();
+  private launchEnvironment?: (binary: string) => Promise<Record<string, string | null> | undefined>;
   private environmentResolver: WorkerEnvironmentResolver = () => Promise.resolve({});
 
   private readonly _onDidChangeStatus = new vscode.EventEmitter<ProcessStatus>();
@@ -103,6 +104,10 @@ export class XcshProcessManager implements vscode.Disposable {
 
   setEnvVars(env: Record<string, string>): void {
     this.envVars = { ...env };
+  }
+
+  setLaunchEnvironment(resolve: (binary: string) => Promise<Record<string, string | null> | undefined>): void {
+    this.launchEnvironment = resolve;
   }
 
   setCwd(cwd: string | undefined): void {
@@ -148,14 +153,27 @@ export class XcshProcessManager implements vscode.Disposable {
         }
       }
       const resolvedEnvironment = await this.environmentResolver();
+      const prepared = await this.launchEnvironment?.(binary);
+      if (this.launchEnvironment && !prepared) {
+        this.setStatus('stopped');
+        return;
+      }
+      const env: NodeJS.ProcessEnv = {
+        ...inherited,
+        ...this.envVars,
+        ...resolvedEnvironment,
+        XCSH_LOCALE: vscode.env.language,
+      };
+      for (const [key, value] of Object.entries(prepared ?? {})) {
+        if (value === null) {
+          delete env[key];
+        } else {
+          env[key] = value;
+        }
+      }
       const child = spawn(binary, ['--mode', 'rpc'], {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: {
-          ...inherited,
-          ...this.envVars,
-          ...resolvedEnvironment,
-          XCSH_LOCALE: vscode.env.language,
-        },
+        env,
         cwd: this.cwd,
       });
 

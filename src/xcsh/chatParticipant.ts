@@ -253,6 +253,12 @@ export function registerChatParticipant(
       );
 
       disposables.push(
+        rpcBridge.onEvent('worker_disconnected', () => {
+          clearTimeout(timeout);
+          resolve();
+        }),
+      );
+      disposables.push(
         rpcBridge.onEvent('error', (event) => {
           clearTimeout(timeout);
           void event;
@@ -268,7 +274,13 @@ export function registerChatParticipant(
       });
     });
 
-    rpcBridge.prompt(enrichedPrompt, { locale: vscode.env.language });
+    if (!rpcBridge.prompt(enrichedPrompt, { locale: vscode.env.language })) {
+      for (const disposable of disposables) {
+        disposable.dispose();
+      }
+      stream.markdown(vscode.l10n.t('The xcsh chat worker is unavailable.'));
+      return {};
+    }
 
     try {
       await messagePromise;

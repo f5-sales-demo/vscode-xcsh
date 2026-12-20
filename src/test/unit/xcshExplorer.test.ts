@@ -78,7 +78,7 @@ describe('XCSHExplorerProvider root items', () => {
     const items = roots.map((node) => node.getTreeItem());
 
     expect(items.map((i) => i.label)).toEqual(['system', 'shared', 'default']);
-    expect(items[2]?.contextValue).toBe('namespace:active');
+    expect(items[2]?.contextValue).toBe('namespace:active:builtin');
   });
 
   it('returns no items when there is no active context', async () => {

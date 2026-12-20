@@ -127,6 +127,13 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
     );
 
     this.disposables.push(
+      this.rpcBridge.onEvent('worker_disconnected', () => {
+        this.pendingAttachments = [];
+        void webviewView.webview.postMessage({
+          type: 'from-extension',
+          message: { type: 'worker_disconnected' },
+        });
+      }),
       this.rpcBridge.onEvent('turn_end', () => {
         void webviewView.webview.postMessage({
           type: 'from-extension',
@@ -228,7 +235,9 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
           if (slashCommand) {
             void this.handleSlashCommand(slashCommand);
           } else {
-            this.rpcBridge.prompt(text, { locale: vscode.env.language });
+            if (!this.rpcBridge.prompt(text, { locale: vscode.env.language })) {
+              void vscode.window.showWarningMessage(vscode.l10n.t('The xcsh chat worker is unavailable.'));
+            }
           }
         }
         break;

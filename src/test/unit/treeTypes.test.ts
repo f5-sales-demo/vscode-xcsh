@@ -51,6 +51,7 @@ describe('TreeItemContext', () => {
     const keys = Object.keys(TreeItemContext);
     expect(keys).toContain('NAMESPACE_BUILTIN');
     expect(keys).toContain('NAMESPACE_ACTIVE');
+    expect(keys).toContain('NAMESPACE_ACTIVE_BUILTIN');
     expect(keys).toContain('CATEGORY');
     expect(keys).toContain('RESOURCE_TYPE');
     expect(keys).toContain('RESOURCE');
@@ -58,6 +59,6 @@ describe('TreeItemContext', () => {
     expect(keys).toContain('SUBSCRIPTION_PLAN');
     expect(keys).toContain('SUBSCRIPTION_QUOTAS');
     expect(keys).toContain('ERROR');
-    expect(keys).toHaveLength(9);
+    expect(keys).toHaveLength(10);
   });
 });

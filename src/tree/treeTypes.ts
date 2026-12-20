@@ -22,6 +22,7 @@ export const TreeItemContext = {
   NAMESPACE_BUILTIN: 'namespace:builtin',
   /** The single selectable/active tenant namespace (default or a custom namespace) */
   NAMESPACE_ACTIVE: 'namespace:active',
+  NAMESPACE_ACTIVE_BUILTIN: 'namespace:active:builtin',
   CATEGORY: 'category',
   RESOURCE_TYPE: 'resourceType',
   RESOURCE: 'resource',

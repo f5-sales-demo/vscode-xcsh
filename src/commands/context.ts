@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import { contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
-import { isReservedEnvKey, isValidContextName, isValidEnvKey } from '../config/contextTypes';
+import { isReservedEnvKey, isValidEnvKey } from '../config/contextTypes';
 import type { ContextTreeItem } from '../tree/contextProvider';
 import { buildSelectableNamespaces } from '../tree/xcshExplorer';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
@@ -29,10 +30,10 @@ async function selectContextName(
     return undefined;
   }
   const selected = await vscode.window.showQuickPick(
-    contexts.map((c) => ({ label: c.name, description: c.apiUrl })),
+    contexts.map((c) => ({ label: contextSelector(c), name: c.name, description: c.apiUrl })),
     { placeHolder, ignoreFocusOut: true },
   );
-  return selected?.label;
+  return selected?.name;
 }
 
 /**
@@ -43,8 +44,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
   context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.addContext', async () => {
       await withErrorHandling(async () => {
-        const workspaceFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-        const name = await new ContextAddController(contextManager, workspaceFolder).run();
+        const name = await new ContextAddController(contextManager).run();
         if (!name) {
           return;
         }
@@ -145,41 +145,6 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
     }),
   );
 
-  // SWITCH NAMESPACE
-  context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.switchNamespace', async (node?: ContextTreeItem) => {
-      await withErrorHandling(async () => {
-        const contextName = await selectContextName(
-          contextManager,
-          node,
-          vscode.l10n.t('Select context to switch namespace'),
-        );
-        if (!contextName) {
-          return;
-        }
-
-        const ctx = await contextManager.getContext(contextName);
-        if (!ctx) {
-          showWarning(vscode.l10n.t('Context "{0}" not found', contextName));
-          return;
-        }
-
-        const namespace = await vscode.window.showInputBox({
-          prompt: vscode.l10n.t('Default namespace for context "{0}"', contextName),
-          value: ctx.defaultNamespace || '',
-          ignoreFocusOut: true,
-          validateInput: (value) => (value.trim() ? null : vscode.l10n.t('Namespace must not be empty')),
-        });
-        if (namespace === undefined) {
-          return;
-        }
-
-        await contextManager.setContextNamespace(contextName, namespace);
-        showInfo(vscode.l10n.t('Namespace for "{0}" set to {1}', contextName, namespace.trim()));
-      }, 'Switch namespace');
-    }),
-  );
-
   // SELECT ACTIVE NAMESPACE (Resources view) — pick from a live list of tenant
   // namespaces (default + custom, excluding system/shared) and activate it.
   context.subscriptions.push(
@@ -211,43 +176,9 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           return;
         }
 
-        await contextManager.setContextNamespace(activeContext.name, picked.label);
+        await contextManager.setContextNamespace(activeContext.name, picked.label, activeContext);
         showInfo(vscode.l10n.t('Active namespace set to {0}', picked.label));
       }, 'Select active namespace');
-    }),
-  );
-
-  // RENAME CONTEXT
-  context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.renameContext', async (node?: ContextTreeItem) => {
-      await withErrorHandling(async () => {
-        const oldName = await selectContextName(contextManager, node, vscode.l10n.t('Select context to rename'));
-        if (!oldName) {
-          return;
-        }
-
-        const newName = await vscode.window.showInputBox({
-          prompt: vscode.l10n.t('New name for context "{0}"', oldName),
-          value: oldName,
-          ignoreFocusOut: true,
-          validateInput: (value) => {
-            const v = value.trim();
-            if (!v) {
-              return vscode.l10n.t('Name is required');
-            }
-            if (!isValidContextName(v)) {
-              return vscode.l10n.t('Use 1-64 letters, digits, hyphen or underscore; not a reserved word');
-            }
-            return null;
-          },
-        });
-        if (!newName || newName.trim() === oldName) {
-          return;
-        }
-
-        await contextManager.renameContext(oldName, newName.trim());
-        showInfo(vscode.l10n.t('Renamed context "{0}" to "{1}"', oldName, newName.trim()));
-      }, 'Rename context');
     }),
   );
 
@@ -292,7 +223,8 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
 
           const selected = await vscode.window.showQuickPick(
             contexts.map((c) => ({
-              label: c.name,
+              label: contextSelector(c),
+              name: c.name,
               description: c.apiUrl,
             })),
             { placeHolder: vscode.l10n.t('Select context to delete'), ignoreFocusOut: true },
@@ -302,10 +234,11 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             return;
           }
 
-          contextName = selected.label;
+          contextName = selected.name;
         }
 
         // Confirm deletion
+        const reviewed = contextManager.reviewContext(contextName);
         const confirm = await vscode.window.showWarningMessage(
           vscode.l10n.t('Delete context "{0}"? This cannot be undone.', contextName),
           { modal: true },
@@ -316,7 +249,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           return;
         }
 
-        await contextManager.deleteContext(contextName);
+        await contextManager.deleteContext(contextName, reviewed.raw);
         showInfo(vscode.l10n.t('Context "{0}" deleted', contextName));
       }, 'Delete context');
     }),
@@ -324,12 +257,14 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
 
   // SET ACTIVE CONTEXT
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.setActiveContext', async (node?: ContextTreeItem) => {
+    vscode.commands.registerCommand('xcsh.setActiveContext', async (target?: ContextTreeItem | string) => {
       await withErrorHandling(async () => {
         let contextName: string | undefined;
 
-        if (node) {
-          contextName = node.getContext().name;
+        if (typeof target === 'string') {
+          contextName = target;
+        } else if (target) {
+          contextName = target.getContext().name;
         } else {
           // Prompt user to select context
           const contexts = await contextManager.getContexts();
@@ -342,7 +277,8 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
 
           const selected = await vscode.window.showQuickPick(
             contexts.map((c) => ({
-              label: c.name,
+              label: contextSelector(c),
+              name: c.name,
               description: c.name === activeName ? vscode.l10n.t('(active)') : '',
               detail: c.apiUrl,
             })),
@@ -353,7 +289,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             return;
           }
 
-          contextName = selected.label;
+          contextName = selected.name;
         }
 
         if (await new ContextActivationController(contextManager).run(contextName)) {
@@ -374,82 +310,103 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
     }),
   );
 
-  // LINK GLOBAL CONTEXT (create a local pointer to a global context)
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.linkGlobalContext', async () => {
+    vscode.commands.registerCommand('xcsh.manageScimCredential', async (node?: ContextTreeItem) => {
       await withErrorHandling(async () => {
-        const wsFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-        if (!wsFolder) {
-          showWarning(vscode.l10n.t('No workspace folder open'));
+        const name = await selectContextName(contextManager, node, vscode.l10n.t('Select a saved profile for SCIM'));
+        if (!name) {
           return;
         }
-
-        const contexts = await contextManager.getContexts();
-        if (contexts.length === 0) {
-          showWarning(vscode.l10n.t('No global contexts configured'));
-          return;
-        }
-
+        const { context: profile, raw } = contextManager.reviewContext(name);
         const selected = await vscode.window.showQuickPick(
-          contexts.map((c) => ({
-            label: c.name,
-            description: c.apiUrl,
-          })),
-          { placeHolder: vscode.l10n.t('Select a global context to link to this project'), ignoreFocusOut: true },
+          [
+            { label: vscode.l10n.t('Set or Replace'), action: 'set' as const },
+            { label: vscode.l10n.t('Validate'), action: 'validate' as const },
+            { label: vscode.l10n.t('Remove'), action: 'remove' as const },
+          ],
+          { placeHolder: vscode.l10n.t('SCIM credential for {0}', contextSelector(profile)), ignoreFocusOut: true },
         );
-
         if (!selected) {
           return;
         }
-
-        await contextManager.linkGlobalContext(selected.label, wsFolder);
-        showInfo(vscode.l10n.t('Global context "{0}" linked to this project', selected.label));
-      }, 'Link global context');
+        let token: string | undefined;
+        if (selected.action === 'set') {
+          token = await vscode.window.showInputBox({
+            prompt: vscode.l10n.t('SCIM Bearer token'),
+            password: true,
+            ignoreFocusOut: true,
+          });
+          if (!token) {
+            return;
+          }
+        }
+        if (selected.action === 'remove') {
+          const remove = vscode.l10n.t('Remove SCIM Credential');
+          if (
+            (await vscode.window.showWarningMessage(
+              vscode.l10n.t('Remove the SCIM credential for {0}?', contextSelector(profile)),
+              { modal: true },
+              remove,
+            )) !== remove
+          ) {
+            return;
+          }
+        }
+        const result = await contextManager.manageScim(name, selected.action, raw, token);
+        if ('status' in result) {
+          if (result.status === 'connected') {
+            showInfo(vscode.l10n.t('SCIM credential verified (HTTP {0}).', result.httpStatus));
+          } else {
+            showWarning(
+              result.status === 'offline'
+                ? vscode.l10n.t('The SCIM endpoint could not be reached.')
+                : vscode.l10n.t('SCIM credential validation failed (HTTP {0}).', result.httpStatus),
+            );
+          }
+        } else {
+          showInfo(
+            'saved' in result ? vscode.l10n.t('SCIM credential saved.') : vscode.l10n.t('SCIM credential removed.'),
+          );
+        }
+      }, 'Manage SCIM credential');
     }),
-  );
-
-  // UNLINK LOCAL CONTEXT (delete a local context from the workspace)
-  context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.unlinkLocalContext', async () => {
+    vscode.commands.registerCommand('xcsh.migrateLegacyContext', async () => {
       await withErrorHandling(async () => {
-        const wsFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-        if (!wsFolder) {
-          showWarning(vscode.l10n.t('No workspace folder open'));
+        const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        const candidates = contextManager.listLegacyContexts(folder);
+        if (!candidates.length) {
+          showInfo(vscode.l10n.t('No legacy contexts are available for migration.'));
           return;
         }
-
-        const localContexts = await contextManager.getLocalContexts(wsFolder);
-        if (localContexts.length === 0) {
-          showWarning(vscode.l10n.t('No local contexts in this project'));
-          return;
-        }
-
-        const selected = await vscode.window.showQuickPick(
-          localContexts.map((c) => ({
-            label: c.name,
-            description: c.apiUrl,
+        const picked = await vscode.window.showQuickPick(
+          candidates.map((candidate) => ({
+            ...candidate,
+            description: candidate.workspace ? vscode.l10n.t('Workspace') : vscode.l10n.t('Shared configuration'),
           })),
-          { placeHolder: vscode.l10n.t('Select a local context to remove'), ignoreFocusOut: true },
+          { placeHolder: vscode.l10n.t('Select a legacy context to migrate'), ignoreFocusOut: true },
         );
-
-        if (!selected) {
+        if (!picked) {
           return;
         }
-
-        // Confirm deletion
-        const confirm = await vscode.window.showWarningMessage(
-          vscode.l10n.t('Remove local context "{0}" from this project? This cannot be undone.', selected.label),
-          { modal: true },
-          vscode.l10n.t('Remove'),
+        const promote = vscode.l10n.t('Move Credentials');
+        const profileId = await contextManager.migrateLegacy(
+          picked,
+          async () =>
+            (await vscode.window.showWarningMessage(
+              vscode.l10n.t('Move these workspace credentials to the shared xcsh store?'),
+              {
+                modal: true,
+                detail: vscode.l10n.t(
+                  'They will be available to xcsh and to other editor workspaces under your account.',
+                ),
+              },
+              promote,
+            )) === promote,
         );
-
-        if (confirm !== vscode.l10n.t('Remove')) {
-          return;
+        if (profileId) {
+          showInfo(vscode.l10n.t('Legacy context migrated and verified.'));
         }
-
-        await contextManager.deleteLocalContext(selected.label, wsFolder);
-        showInfo(vscode.l10n.t('Local context "{0}" removed', selected.label));
-      }, 'Unlink local context');
+      }, 'Migrate legacy context');
     }),
   );
 }
