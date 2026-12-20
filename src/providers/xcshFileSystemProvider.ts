@@ -21,6 +21,14 @@ interface XCSHUri {
   resourceName: string;
 }
 
+interface RemoteFile {
+  data: Uint8Array;
+  mtime: number;
+  ctime: number;
+  scope: XCSHContext;
+  configuration: { metadata: unknown; spec: unknown };
+}
+
 /**
  * Virtual file system provider for F5 XC resources.
  * Allows editing resources with Cmd+S saving directly to F5 XC API.
@@ -31,19 +39,8 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   private readonly _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this._onDidChangeFile.event;
 
-  // Cache for file contents (content loaded when file is opened)
-  private readonly fileContents = new Map<string, Uint8Array>();
-
-  // Cache for file metadata
-  private readonly fileMeta = new Map<
-    string,
-    {
-      mtime: number;
-      ctime: number;
-      scope: XCSHContext;
-      configuration: { metadata: unknown; spec: unknown };
-    }
-  >();
+  private readonly files = new Map<string, RemoteFile>();
+  private readonly pendingReads = new Map<string, Promise<RemoteFile>>();
 
   constructor(
     private readonly contextManager: ContextManager,
@@ -85,27 +82,9 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     return new vscode.Disposable(() => {});
   }
 
-  stat(uri: vscode.Uri): vscode.FileStat {
-    const key = uri.toString();
-    const meta = this.fileMeta.get(key);
-
-    if (meta) {
-      return {
-        type: vscode.FileType.File,
-        ctime: meta.ctime,
-        mtime: meta.mtime,
-        size: this.fileContents.get(key)?.length || 0,
-      };
-    }
-
-    // If not in cache, it's a new file being opened
-    const now = Date.now();
-    return {
-      type: vscode.FileType.File,
-      ctime: now,
-      mtime: now,
-      size: 0,
-    };
+  async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
+    const file = await this.getFile(uri);
+    return { type: vscode.FileType.File, ctime: file.ctime, mtime: file.mtime, size: file.data.length };
   }
 
   readDirectory(): [string, vscode.FileType][] {
@@ -118,18 +97,37 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    return (await this.getFile(uri)).data;
+  }
+
+  private async getFile(uri: vscode.Uri): Promise<RemoteFile> {
     const key = uri.toString();
-
-    // Return cached content if available
-    if (this.fileContents.has(key)) {
-      const cached = this.fileContents.get(key);
-      if (cached) {
-        return cached;
-      }
-      throw vscode.FileSystemError.FileNotFound(uri);
+    const cached = this.files.get(key);
+    if (cached) {
+      return cached;
     }
+    const pending = this.pendingReads.get(key);
+    if (pending) {
+      return pending;
+    }
+    // VS Code can request stat and content concurrently. Both need the same initial snapshot.
+    const operation = this.fetchFile(uri)
+      .then((file) => {
+        if (this.pendingReads.get(key) === operation) {
+          this.files.set(key, file);
+        }
+        return file;
+      })
+      .finally(() => {
+        if (this.pendingReads.get(key) === operation) {
+          this.pendingReads.delete(key);
+        }
+      });
+    this.pendingReads.set(key, operation);
+    return operation;
+  }
 
-    // Fetch from API
+  private async fetchFile(uri: vscode.Uri): Promise<RemoteFile> {
     const { profileName, namespace, resourceType, resourceName } = this.parseUri(uri);
 
     const resourceTypeInfo = RESOURCE_TYPES[resourceType];
@@ -210,12 +208,8 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
       const content = JSON.stringify(resource, null, 2);
       const data = new TextEncoder().encode(content);
 
-      // Cache the content
       const now = Date.now();
-      this.fileContents.set(key, data);
-      this.fileMeta.set(key, { ctime: now, mtime: now, scope, configuration: { metadata, spec } });
-
-      return data;
+      return { data, ctime: now, mtime: now, scope, configuration: { metadata, spec } };
     } catch {
       logger.error('resource.operation.failed');
       throw vscode.FileSystemError.FileNotFound(uri);
@@ -307,7 +301,7 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     // Build the request body with only metadata and spec (strip system_metadata, status, etc.)
     try {
       const key = uri.toString();
-      const original = this.fileMeta.get(key);
+      const original = this.files.get(key);
       if (!original) {
         throw vscode.FileSystemError.NoPermissions('Reopen the resource before saving.');
       }
@@ -329,13 +323,14 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
         () => review.commit(),
       );
 
-      // Update cache
-      this.fileContents.set(key, content);
-      this.fileMeta.set(key, {
-        ...original,
-        mtime: Date.now(),
-        configuration: { metadata: review.resource?.metadata, spec: review.resource?.spec },
-      });
+      if (this.files.get(key) === original) {
+        this.files.set(key, {
+          ...original,
+          data: content,
+          mtime: Math.max(Date.now(), original.mtime + 1),
+          configuration: { metadata: review.resource?.metadata, spec: review.resource?.spec },
+        });
+      }
 
       showInfo(vscode.l10n.t('Saved {0}: {1}', getLocalizedDisplayName(resourceTypeInfo.displayName), resourceName));
       logger.info('resource.operation.completed');
@@ -352,10 +347,7 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   }
 
   delete(uri: vscode.Uri): void {
-    // Remove from cache
-    const key = uri.toString();
-    this.fileContents.delete(key);
-    this.fileMeta.delete(key);
+    this.clearCache(uri);
   }
 
   rename(): void {
@@ -368,11 +360,11 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   clearCache(uri?: vscode.Uri): void {
     if (uri) {
       const key = uri.toString();
-      this.fileContents.delete(key);
-      this.fileMeta.delete(key);
+      this.files.delete(key);
+      this.pendingReads.delete(key);
     } else {
-      this.fileContents.clear();
-      this.fileMeta.clear();
+      this.files.clear();
+      this.pendingReads.clear();
     }
   }
 }
