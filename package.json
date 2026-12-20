@@ -249,12 +249,6 @@
     "viewsWelcome": [
       {
         "view": "xcsh.profiles",
-        "contents": "%viewsWelcome.profiles%",
-        "when": "!xcsh.contextPrototype"
-      },
-      {
-        "view": "xcsh.profiles",
-        "when": "xcsh.contextPrototype",
         "contents": "[Create Profile](command:xcsh.createProfilePrototype)"
       }
     ],
@@ -279,9 +273,14 @@
       },
       {
         "command": "xcsh.openContextPicker",
-        "title": "Select Profile or Tenant",
+        "title": "Apply Context",
         "category": "xcsh",
-        "icon": "$(account)"
+        "icon": "$(target)"
+      },
+      {
+        "command": "xcsh.showProfileDetails",
+        "title": "Details",
+        "category": "xcsh"
       },
       {
         "command": "xcsh.switchTenant",
@@ -656,7 +655,7 @@
         {
           "command": "xcsh.openContextPicker",
           "when": "view == xcsh.profiles && !xcsh.contextPrototype",
-          "group": "navigation"
+          "group": "navigation@1"
         },
         {
           "command": "xcsh.cloudStatus.refresh",
@@ -685,7 +684,7 @@
         },
         {
           "command": "xcsh.createProfilePrototype",
-          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "when": "view == xcsh.profiles",
           "group": "navigation@0"
         },
         {
@@ -704,6 +703,11 @@
           "command": "xcsh.applyContextPrototype",
           "when": "view == xcsh.profiles && viewItem == context && xcsh.contextPrototype",
           "group": "inline"
+        },
+        {
+          "command": "xcsh.showProfileDetails",
+          "when": "view == xcsh.profiles && viewItem == context",
+          "group": "1_profile@0"
         },
         {
           "command": "xcsh.editContext",
@@ -907,16 +911,16 @@
       ],
       "commandPalette": [
         {
-          "command": "xcsh.createProfilePrototype",
-          "when": "xcsh.contextPrototype"
-        },
-        {
           "command": "xcsh.applyContextPrototype",
           "when": "xcsh.contextPrototype"
         },
         {
           "command": "xcsh.addContext",
-          "when": "!xcsh.contextPrototype"
+          "when": "false"
+        },
+        {
+          "command": "xcsh.showProfileDetails",
+          "when": "false"
         },
         {
           "command": "xcsh.openContextPicker",

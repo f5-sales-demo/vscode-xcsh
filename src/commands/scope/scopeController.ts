@@ -2,8 +2,6 @@
 
 import {
   ContextError,
-  contextProfileScope,
-  contextSelector,
   DuplicateContextError,
   isNamespaceName,
   normalizeXcshCredentialInput,
@@ -23,6 +21,18 @@ import {
 } from '../../config/contextManager';
 import type { XCSHContext } from '../../config/contextTypes';
 import { credentialValidationFailureMessage } from '../contextCredentialValidation';
+import {
+  type ConnectionPresentation,
+  copyProfileSelector,
+  isActiveScope,
+  joinDetails,
+  matchesContextSearch,
+  presentConnection,
+  presentConnections,
+  presentDestination,
+  presentManagedTenant,
+  profileDetails,
+} from '../contextPresentation';
 import { EditorScopeView } from './editorScopeView';
 import { promptScopeToken, QuickScopeView } from './quickScopeView';
 import type { ScopeRow, ScopeScreen, ScopeView } from './scopeView';
@@ -44,6 +54,8 @@ export class ScopeController {
   private token = '';
   private tokenOrigin = '';
   private profile?: XCSHContext;
+  private active?: XCSHContext | null;
+  private connections = new Map<string, ConnectionPresentation>();
   private source?: ScopeSource;
   private tenant?: ScopeTenant;
   private namespace = '';
@@ -71,15 +83,25 @@ export class ScopeController {
         : new EditorScopeView(this.title, () => this.dispose());
   }
 
-  async run(profileId?: string): Promise<void> {
+  async run(initial?: string | VerifiedScopeHistoryEntry): Promise<void> {
     try {
       this.generation = await this.manager.beginScopeReview(this.lifetime.signal);
       if (this.mode === 'create') {
         this.editEndpoint();
-      } else if (profileId) {
-        this.openProfile(profileId, () => this.pickProfile());
       } else {
-        this.pickProfile();
+        const { choices } = this.manager.inspectContextChoices();
+        this.connections = presentConnections(choices.flatMap(({ context }) => (context ? [context] : [])));
+        this.active = await this.manager.getActiveContext();
+        if (this.lifetime.signal.aborted) {
+          return;
+        }
+        if (typeof initial === 'string') {
+          this.openProfile(initial, () => this.pickProfile());
+        } else if (initial) {
+          this.openRecent(initial);
+        } else {
+          this.pickProfile();
+        }
       }
       await this.closed;
     } finally {
@@ -237,12 +259,12 @@ export class ScopeController {
         step: 2,
         prompt: vscode.l10n.t('These credentials are already saved. Open an existing profile.'),
         summary: [this.endpoint],
-        rows: error.profiles.map((profile) => ({
-          label: vscode.l10n.t('Open Existing Profile'),
-          description: contextSelector(profile),
+        rows: [...presentConnections(error.profiles)].map(([profileId, connection]) => ({
+          label: connection.label,
+          detail: connection.detail,
           action: () => {
             this.token = '';
-            this.openProfile(profile.name, () => this.enterToken());
+            this.openProfile(profileId, () => this.enterToken());
           },
         })),
         back: () => this.enterToken(),
@@ -267,60 +289,91 @@ export class ScopeController {
     this.profile = undefined;
     const { choices, unreadable } = this.manager.inspectContextChoices();
     const profiles = new Map(choices.flatMap(({ context }) => (context ? [[context.name, context] as const] : [])));
-    const rows = this.manager.getVerifiedScopeHistory().flatMap((entry): ScopeRow[] => {
+    this.connections = presentConnections([...profiles.values()]);
+    type SearchRow = ScopeRow & { keywords: string[] };
+    const rows = this.manager.getVerifiedScopeHistory().flatMap((entry): SearchRow[] => {
       const profile = profiles.get(entry.selection.profileId);
       if (!profile || profile.apiUrl !== entry.selection.origin) {
         return [];
       }
       const { selection, routeName } = entry;
-      const age = Date.now() - Date.parse(entry.verifiedAt);
-      const complete = selection.tenant.kind === 'operating' || Boolean(routeName);
-      const summary = this.destination(profile, { tenant: selection.tenant, routeName }, selection.namespace);
-      const label = [summary[1], summary[2]].filter(Boolean).join(' · ');
+      const scope = { tenant: selection.tenant, routeName };
+      const destination = presentDestination(
+        this.connection(profile),
+        scope,
+        selection.namespace,
+        this.manager.getOperatingTenantFullName(profile),
+      );
       let raw: string | undefined;
       try {
         raw = this.manager.reviewContext(profile.name).raw;
       } catch {
         return [];
       }
-      const fast =
-        this.direct && complete && age >= 0 && age < RECENT_FOR_MS && this.manager.isCurrentScopeHistory(entry, raw);
+      const fast = this.canApplyRecent(entry, raw);
       return [
         {
           group: vscode.l10n.t('Recent Scopes'),
-          label: fast ? vscode.l10n.t('Apply {0}', label) : label,
-          description: summary[0],
-          detail: this.tenantId(selection.tenant),
+          label: fast ? vscode.l10n.t('Apply {0}', destination.label) : destination.label,
+          description: isActiveScope(entry, this.active) ? vscode.l10n.t('Active') : undefined,
+          detail: destination.detail,
+          keywords: destination.keywords,
           action: () => this.openRecent(entry, fast ? raw : undefined),
+          details: () => this.showDetails(profile, scope, selection.namespace, 1, () => render(query)),
         },
       ];
     });
     rows.push(
-      ...[...profiles.values()].map((profile) => ({
-        group: vscode.l10n.t('Saved Profiles'),
-        label: contextProfileScope(profile),
-        description: profile.apiUrl,
-        detail: contextSelector(profile),
-        action: () => this.openProfile(profile.name, () => this.pickProfile()),
-      })),
+      ...[...profiles.values()].map((profile): SearchRow => {
+        const connection = this.connection(profile);
+        return {
+          group: vscode.l10n.t('Saved Connections'),
+          ...connection,
+          action: () => this.openProfile(profile.name, () => render(query)),
+          details: () => this.showDetails(profile, undefined, undefined, 1, () => render(query)),
+        };
+      }),
     );
-    this.show({
-      step: 1,
-      prompt: rows.length
-        ? vscode.l10n.t('Choose a recent scope or saved profile.')
-        : vscode.l10n.t('No saved profiles are available.'),
-      status: status ?? (unreadable ? vscode.l10n.t('The saved profile directory is unavailable.') : undefined),
-      error: Boolean(status || unreadable),
-      rows,
-    });
+    let query = '';
+    const render = (value: string) => {
+      query = value;
+      const matches = rows.filter((row) => matchesContextSearch(row.keywords, value));
+      this.show({
+        step: 1,
+        prompt: rows.length
+          ? vscode.l10n.t('Choose a recent scope or saved connection.')
+          : vscode.l10n.t('No saved connections are available.'),
+        status:
+          status ??
+          (unreadable ? vscode.l10n.t('The saved profile directory is unavailable.') : undefined) ??
+          (!matches.length && rows.length ? vscode.l10n.t('No matching scopes or connections.') : undefined),
+        error: Boolean(status || unreadable),
+        rows: matches,
+        search: rows.length
+          ? {
+              value,
+              change: (next) => {
+                if (query !== next) {
+                  render(next);
+                }
+              },
+            }
+          : undefined,
+      });
+    };
+    render('');
   }
 
   private restartApply(): void {
     void this.work(
       { step: 1, prompt: vscode.l10n.t('Loading saved profiles…') },
-      (signal) => this.manager.beginScopeReview(signal),
-      (generation) => {
+      async (signal) => {
+        const generation = await this.manager.beginScopeReview(signal);
+        return { generation, active: await this.manager.getActiveContext() };
+      },
+      ({ generation, active }) => {
         this.generation = generation;
+        this.active = active;
         this.pickProfile();
       },
       () => this.pickProfile(vscode.l10n.t('Could not read the workspace selection.')),
@@ -337,6 +390,17 @@ export class ScopeController {
     }
   }
 
+  private canApplyRecent(entry: VerifiedScopeHistoryEntry, raw: string): boolean {
+    const age = Date.now() - Date.parse(entry.verifiedAt);
+    return (
+      this.direct &&
+      (entry.selection.tenant.kind === 'operating' || Boolean(entry.routeName)) &&
+      age >= 0 &&
+      age < RECENT_FOR_MS &&
+      this.manager.isCurrentScopeHistory(entry, raw)
+    );
+  }
+
   private openRecent(entry: VerifiedScopeHistoryEntry, fastRaw?: string): void {
     const { selection, routeName } = entry;
     try {
@@ -347,7 +411,7 @@ export class ScopeController {
         return;
       }
       this.setTenant({ tenant: selection.tenant, routeName });
-      if (fastRaw === raw) {
+      if (fastRaw === raw && this.canApplyRecent(entry, raw)) {
         this.apply(selection.namespace);
       } else {
         this.checkNamespace(selection.namespace);
@@ -364,11 +428,11 @@ export class ScopeController {
     this.show({
       step: this.total - 2,
       prompt: vscode.l10n.t('Choose a tenant.'),
-      summary: this.destination(this.profile),
       rows: [
         {
-          label: vscode.l10n.t('Operating tenant'),
-          description: contextProfileScope(this.profile),
+          label: this.connection(this.profile).label,
+          description: vscode.l10n.t('Operating tenant'),
+          detail: this.connection(this.profile).detail,
           action: () => this.chooseTenant(OPERATING),
         },
         { label: vscode.l10n.t('Managed tenant'), action: () => this.searchManaged(this.search) },
@@ -392,7 +456,7 @@ export class ScopeController {
     const screen: Screen = {
       step: this.total - 2,
       prompt: vscode.l10n.t('Search managed tenants by name or ID.'),
-      summary: this.destination(profile),
+      summary: [vscode.l10n.t('via {0}', this.connection(profile).label)],
       search: {
         value,
         change: (query) => {
@@ -426,14 +490,17 @@ export class ScopeController {
         const rows: ScopeRow[] = [];
         if (page.kind === 'available') {
           rows.push(
-            ...page.tenants.map(({ routeName, tenantId }) => ({
-              label: routeName,
-              description: tenantId,
-              action: () =>
-                this.chooseTenant({ tenant: { kind: 'managed', tenantId }, routeName }, () =>
-                  this.searchManaged(value, cursor, previous),
-                ),
-            })),
+            ...page.tenants.map(({ routeName, tenantId }) => {
+              const { label, fullName } = presentManagedTenant(routeName, tenantId);
+              return {
+                label,
+                detail: fullName,
+                action: () =>
+                  this.chooseTenant({ tenant: { kind: 'managed', tenantId }, routeName }, () =>
+                    this.searchManaged(value, cursor, previous),
+                  ),
+              };
+            }),
           );
           const next = page.next;
           if (next && next !== cursor && !previous.includes(next)) {
@@ -590,26 +657,34 @@ export class ScopeController {
     if (!profile) {
       return;
     }
-    const action = this.source?.kind === 'draft' ? vscode.l10n.t('Create and Apply') : vscode.l10n.t('Apply Context');
-    const summary = this.destination(
-      profile,
-      { tenant: prepared.selection.tenant, routeName: prepared.routeName },
-      prepared.selection.namespace,
+    const scope = { tenant: prepared.selection.tenant, routeName: prepared.routeName };
+    const namespace = prepared.selection.namespace;
+    const destination = presentDestination(
+      this.connection(profile),
+      scope,
+      namespace,
+      prepared.operatingTenantFullName,
     );
+    const action =
+      this.source?.kind === 'draft'
+        ? vscode.l10n.t('Create and Apply · {0}', destination.label)
+        : vscode.l10n.t('Apply · {0}', destination.label);
     this.show({
       step: this.total,
       prompt: vscode.l10n.t('Review the verified workspace destination.'),
-      summary,
-      status: vscode.l10n.t('Verified'),
       rows: [
         {
           label: action,
-          description: [summary[1], summary[2]].filter(Boolean).join(' · '),
-          detail: [summary[0], this.tenantId(prepared.selection.tenant)].filter(Boolean).join(' · '),
-          action: () => this.apply(prepared.selection.namespace, prepared),
+          description: destination.fullName ? vscode.l10n.t('Full name: {0}', destination.fullName) : undefined,
+          detail: destination.detail,
+          action: () => this.apply(namespace, prepared),
         },
         { label: vscode.l10n.t('Change namespace'), action: () => this.loadNamespaces(undefined, this.namespace) },
         { label: vscode.l10n.t('Change tenant'), action: () => this.pickTenant() },
+        {
+          label: vscode.l10n.t('Details'),
+          action: () => this.showDetails(profile, scope, namespace, this.total, () => this.review(prepared)),
+        },
       ],
       back: () => this.loadNamespaces(undefined, this.namespace),
     });
@@ -652,7 +727,14 @@ export class ScopeController {
         }
         this.profile = context;
         this.source = { kind: 'saved', profileId: name, raw };
-        return this.manager.applyExactScope(this.source, tenant, namespace, this.generation, signal);
+        return this.manager.applyExactScope(
+          this.source,
+          tenant,
+          namespace,
+          this.generation,
+          signal,
+          prepared?.operatingTenantFullName,
+        );
       },
       (changed) => {
         void vscode.window.showInformationMessage(
@@ -685,10 +767,10 @@ export class ScopeController {
         summary: this.profile && this.destination(this.profile, this.tenant, this.namespace),
         rows: [
           {
-            label: vscode.l10n.t('Retry Apply'),
+            label: vscode.l10n.t('Review again'),
             action: () => {
               if (this.source?.kind === 'saved') {
-                this.apply(this.namespace);
+                this.checkNamespace(this.namespace);
               } else if (this.savedId) {
                 this.openProfile(this.savedId, () => this.restartApply());
               }
@@ -731,21 +813,38 @@ export class ScopeController {
   }
 
   private destination(profile: XCSHContext, scope?: ScopeTenant, namespace?: string): string[] {
-    return [
-      profile.name ? `${contextSelector(profile)} · ${profile.apiUrl}` : profile.apiUrl,
-      ...(scope
-        ? [
-            scope.tenant.kind === 'managed'
-              ? vscode.l10n.t('Managed tenant {0}', scope.routeName ?? scope.tenant.tenantId)
-              : vscode.l10n.t('Operating tenant {0}', contextProfileScope(profile)),
-          ]
-        : []),
-      ...(namespace ? [vscode.l10n.t('Namespace {0}', namespace)] : []),
-    ];
+    const connection = this.connection(profile);
+    const destination = scope ? presentDestination(connection, scope, namespace) : connection;
+    return [joinDetails(destination.label, destination.detail) ?? destination.label];
   }
 
-  private tenantId(tenant: ScopeTenant['tenant']): string | undefined {
-    return tenant.kind === 'managed' ? vscode.l10n.t('Tenant ID {0}', tenant.tenantId) : undefined;
+  private connection(profile: XCSHContext): ConnectionPresentation {
+    return this.connections.get(profile.name) ?? presentConnection(profile);
+  }
+
+  private showDetails(
+    profile: XCSHContext,
+    scope: ScopeTenant | undefined,
+    namespace: string | undefined,
+    step: number,
+    back: () => void,
+  ): void {
+    this.show({
+      step,
+      prompt: vscode.l10n.t('Details'),
+      rows: [
+        ...profileDetails(profile, scope, namespace).map((label) => ({ label })),
+        ...(profile.name
+          ? [
+              {
+                label: vscode.l10n.t('Copy Selector'),
+                action: () => void copyProfileSelector(profile),
+              },
+            ]
+          : []),
+      ],
+      back,
+    });
   }
 
   private message(error: unknown, fallback: string): string {

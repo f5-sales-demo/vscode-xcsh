@@ -174,6 +174,28 @@ describe('verified editor contexts', () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it('binds display names to verified operating namespace reads and profile revisions', async () => {
+    const value = manager();
+    const saved = await store.createContext(profile);
+    const raw = value.reviewContext(saved.name).raw;
+    const source = { kind: 'saved' as const, profileId: saved.name, raw };
+    const target = { tenant: { kind: 'operating' as const } };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const namespace = { metadata: { name: 'app' }, spec: {}, description: '' };
+    namespaceRead.mockResolvedValueOnce({ ...namespace, tenantFullName: 'synthetic-123' });
+    const prepared = await value.prepareExactScope(source, target, 'app', generation, signal);
+    expect(prepared.operatingTenantFullName).toBe('synthetic-123');
+    expect(value.getOperatingTenantFullName(saved)).toBe('synthetic-123');
+    expect(value.getOperatingTenantFullName({ ...saved, apiUrl: 'https://different.example.test' })).toBeUndefined();
+
+    namespaceRead.mockResolvedValueOnce({ ...namespace, tenantFullName: 'reassigned-456' });
+    await expect(prepared.apply(signal)).rejects.toThrow('The operating tenant identity changed or is unavailable');
+    expect(state.update).not.toHaveBeenCalled();
+    await value.updateContext(saved.name, { env: { FIXTURE: 'changed' } });
+    expect(value.getOperatingTenantFullName(saved)).toBeUndefined();
+  });
+
   it('rejects an exact approval after route reassignment or profile revision change', async () => {
     const value = manager();
     const profileId = (await store.createContext({ ...profile, delegatedAccess: true })).name;

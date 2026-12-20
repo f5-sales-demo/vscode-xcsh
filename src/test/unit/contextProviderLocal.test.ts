@@ -18,10 +18,13 @@ test('Contexts distinguishes profiles for the same origin and places the verifie
     getTokenHealth: jest.fn().mockReturnValue('ok'),
   } as unknown as ContextManager;
   const nodes = await new ContextProvider(manager).getChildren();
-  expect(nodes.map((node) => node.getTreeItem().label)).toEqual(['test · 915a27ad (active)', 'test · 3904b6df']);
+  expect(nodes.map((node) => node.getTreeItem().label)).toEqual(['test', 'test']);
   expect(nodes[0]?.getContext().defaultNamespace).toBe('app');
   expect(nodes[1]?.getTreeItem().command?.command).toBe('xcsh.setActiveContext');
-  expect(nodes.map((node) => node.getTreeItem().description)).toEqual([undefined, undefined]);
+  expect(nodes.map((node) => node.getTreeItem().description)).toEqual([
+    'Namespace app · test.example.test · ID ending 14f258',
+    'test.example.test · ID ending b87c57',
+  ]);
 });
 
 test('Contexts shows the managed tenant alongside the active profile name', () => {
@@ -37,6 +40,7 @@ test('Contexts shows the managed tenant alongside the active profile name', () =
     true,
     'ok',
   ).getTreeItem();
-  expect(item.description).toBe('managed-demo');
-  expect(item.tooltip).toContain(apiUrl);
+  expect(item.label).toBe('managed-demo');
+  expect(item.description).toBe('Namespace default · via support · support.example.test');
+  expect(item.tooltip).not.toContain(apiUrl);
 });

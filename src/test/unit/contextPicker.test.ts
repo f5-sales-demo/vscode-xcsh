@@ -2,6 +2,7 @@
 
 import * as vscode from 'vscode';
 import { ContextPickerController } from '../../commands/contextPicker';
+import { ScopeController } from '../../commands/scope/scopeController';
 import type { ContextManager } from '../../config/contextManager';
 
 const profile = {
@@ -11,16 +12,21 @@ const profile = {
   defaultNamespace: 'default',
 };
 
-test('the native picker searches safe identity fields and applies the selected profile', async () => {
+test('the released picker searches hidden identities and opens a saved connection for scope review', async () => {
   let accept: (() => void) | undefined;
+  let query: ((value: string) => void) | undefined;
   const picker = {
     title: '',
     placeholder: '',
     matchOnDescription: false,
     matchOnDetail: false,
-    items: [] as Array<{ entryKind: string; profileId?: string }>,
+    items: [] as Array<{ entryKind: string; label: string; detail?: string }>,
     activeItems: [],
     selectedItems: [] as Array<{ entryKind: string; profileId?: string }>,
+    onDidChangeValue: jest.fn((callback: (value: string) => void) => {
+      query = callback;
+      return { dispose: jest.fn() };
+    }),
     onDidAccept: jest.fn((callback: () => void) => {
       accept = callback;
       return { dispose: jest.fn() };
@@ -28,6 +34,7 @@ test('the native picker searches safe identity fields and applies the selected p
     onDidTriggerItemButton: jest.fn(() => ({ dispose: jest.fn() })),
     onDidHide: jest.fn(() => ({ dispose: jest.fn() })),
     show: jest.fn(() => {
+      query?.(profile.name);
       const selected = picker.items.find((item) => item.entryKind === 'profile');
       if (selected) {
         picker.selectedItems = [selected];
@@ -37,35 +44,31 @@ test('the native picker searches safe identity fields and applies the selected p
     dispose: jest.fn(),
   };
   jest.mocked(vscode.window.createQuickPick).mockReturnValueOnce(picker as never);
-  const setActiveContext = jest.fn().mockResolvedValue(false);
+  const openScope = jest.spyOn(ScopeController.prototype, 'run').mockImplementation(function (this: ScopeController) {
+    this.dispose();
+    return Promise.resolve();
+  });
   const manager = {
     inspectContextChoices: jest
       .fn()
       .mockReturnValue({ choices: [{ target: { name: profile.name }, context: profile }] }),
     getActiveContext: jest.fn().mockResolvedValue(null),
     getVerifiedScopeHistory: jest.fn().mockReturnValue([]),
-    reviewContext: jest.fn().mockReturnValue({ context: profile, raw: 'reviewed' }),
-    getRememberedNamespace: jest.fn(),
-    setActiveContext,
   } as unknown as ContextManager;
 
-  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
   try {
     await new ContextPickerController(manager).run();
+    expect(openScope).toHaveBeenCalledWith(profile.name);
   } finally {
-    fetchMock.mockRestore();
+    openScope.mockRestore();
   }
 
   expect(picker.matchOnDescription).toBe(true);
   expect(picker.matchOnDetail).toBe(true);
   expect(picker.placeholder).toContain('tenant');
   expect(JSON.stringify(picker.items)).not.toContain(profile.apiToken);
-  expect(setActiveContext).toHaveBeenCalledWith(
-    profile.name,
-    { kind: 'operating' },
-    undefined,
-    'default',
-    'reviewed',
-    expect.any(AbortSignal),
-  );
+  expect(picker.items.find((item) => item.entryKind === 'profile')).toMatchObject({
+    label: 'tenant',
+    detail: 'tenant.example.test',
+  });
 });

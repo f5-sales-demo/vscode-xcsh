@@ -1,7 +1,12 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { contextSelectionCommands } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
+import {
+  type ConnectionPresentation,
+  presentConnection,
+  presentConnections,
+  presentDestination,
+} from '../commands/contextPresentation';
 import type { ContextManager } from '../config/contextManager';
 import type { TokenHealth, XCSHContext } from '../config/contextTypes';
 import type { XCSHTreeItem } from './treeTypes';
@@ -24,25 +29,20 @@ export class ContextProvider implements vscode.TreeDataProvider<ContextTreeItem>
       return [];
     }
     const [profiles, active] = await Promise.all([this.manager.getContexts(), this.manager.getActiveContext()]);
-    const selections = contextSelectionCommands({
-      choices: profiles.map((context) => ({
-        target: { name: context.name },
-        context,
-      })),
-    });
-    return selections
+    const connections = presentConnections(profiles);
+    return profiles
       .sort(
         (a, b) =>
-          Number(b.target.name === active?.name) - Number(a.target.name === active?.name) ||
-          a.value.localeCompare(b.value),
+          Number(b.name === active?.name) - Number(a.name === active?.name) ||
+          (connections.get(a.name)?.label ?? '').localeCompare(connections.get(b.name)?.label ?? ''),
       )
-      .map(({ context, scope, idPrefix, needsId }) => {
+      .map((context) => {
         const selected = active?.name === context.name;
         return new ContextTreeItem(
           selected ? active : context,
           selected,
           this.manager.getTokenHealth(context),
-          needsId ? `${scope} · ${idPrefix}` : scope,
+          connections.get(context.name),
           this.scopePrototype,
         );
       });
@@ -66,20 +66,29 @@ export class ContextTreeItem implements XCSHTreeItem {
     private readonly context: XCSHContext,
     private readonly isActive: boolean,
     private readonly health: TokenHealth,
-    private readonly label = context.name,
+    private readonly connection: ConnectionPresentation = presentConnection(context),
     private readonly scopePrototype = false,
   ) {}
 
   getTreeItem(): vscode.TreeItem {
-    const label = this.isActive ? `${this.label} ${vscode.l10n.t('(active)')}` : this.label;
+    const delegated = this.context.delegatedTenant;
+    const display = this.isActive
+      ? presentDestination(
+          this.connection,
+          delegated
+            ? { tenant: { kind: 'managed', tenantId: delegated.tenantId }, routeName: delegated.routeName }
+            : { tenant: { kind: 'operating' } },
+          this.context.defaultNamespace,
+        )
+      : this.connection;
 
-    const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
+    const item = new vscode.TreeItem(display.label, vscode.TreeItemCollapsibleState.None);
 
     item.contextValue = 'context';
     item.id = this.context.name;
     item.iconPath = new vscode.ThemeIcon(this.getIcon());
-    item.tooltip = this.buildTooltip();
-    item.description = this.scopePrototype ? undefined : this.context.delegatedTenant?.routeName;
+    item.tooltip = this.buildTooltip(display);
+    item.description = display.detail;
 
     if (this.scopePrototype) {
       item.command = {
@@ -121,15 +130,11 @@ export class ContextTreeItem implements XCSHTreeItem {
     return 'account';
   }
 
-  private buildTooltip(): string {
+  private buildTooltip(display: ConnectionPresentation): string {
     const lines = [
-      `${vscode.l10n.t('Name')}: ${this.context.name}`,
-      `${vscode.l10n.t('URL')}: ${this.context.apiUrl}`,
+      display.label,
+      ...(display.detail ? [display.detail] : []),
       `${vscode.l10n.t('Token')}: ${vscode.l10n.t('Configured')}`,
-      `${vscode.l10n.t('Namespace name')}: ${this.context.defaultNamespace}`,
-      ...(this.scopePrototype && this.context.delegatedTenant
-        ? [vscode.l10n.t('Managed tenant {0}', this.context.delegatedTenant.routeName)]
-        : []),
     ];
 
     const env = this.context.env;

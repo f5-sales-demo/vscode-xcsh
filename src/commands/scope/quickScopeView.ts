@@ -5,7 +5,13 @@ import type { ScopeScreen, ScopeView } from './scopeView';
 
 interface ScopePickItem extends vscode.QuickPickItem {
   action?: () => void;
+  details?: () => void;
 }
+
+const detailsButton: vscode.QuickInputButton = {
+  iconPath: new vscode.ThemeIcon('info'),
+  tooltip: vscode.l10n.t('Details'),
+};
 
 export class QuickScopeView implements ScopeView {
   private input?: vscode.InputBox;
@@ -46,6 +52,11 @@ export class QuickScopeView implements ScopeView {
       this.listen(picker);
       this.listeners.push(
         picker.onDidChangeValue((value) => this.screen?.search?.change(value)),
+        picker.onDidTriggerItemButton(({ item }) => {
+          if (picker.items.includes(item)) {
+            item.details?.();
+          }
+        }),
         picker.onDidAccept(() => {
           const selected = picker.selectedItems[0];
           if (selected && picker.items.includes(selected)) {
@@ -66,19 +77,29 @@ export class QuickScopeView implements ScopeView {
       picker.value = '';
     }
     const active = picker.activeItems[0];
-    const items: ScopePickItem[] = [];
+    const items: ScopePickItem[] = screen.summary?.length
+      ? [{ label: screen.summary.join(' · '), kind: vscode.QuickPickItemKind.Separator }]
+      : [];
     let group: string | undefined;
     for (const row of screen.rows ?? []) {
       if (row.group && row.group !== group) {
         group = row.group;
         items.push({ label: group, kind: vscode.QuickPickItemKind.Separator });
       }
-      items.push({ ...row, ...(screen.search && { alwaysShow: true }) });
+      items.push({
+        ...row,
+        ...(row.details && { buttons: [detailsButton] }),
+        ...(screen.search && { alwaysShow: true }),
+      });
     }
     picker.items = items;
     const selected =
       previous?.step === screen.step &&
-      items.find((item) => item.label === active?.label && item.description === active.description);
+      previous.prompt === screen.prompt &&
+      items.find(
+        (item) =>
+          item.label === active?.label && item.description === active.description && item.detail === active.detail,
+      );
     if (selected) {
       picker.activeItems = [selected];
     }

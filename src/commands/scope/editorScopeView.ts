@@ -41,11 +41,19 @@ export class EditorScopeView implements ScopeView {
       status,
       error,
       busy,
-      rows: rows?.map(({ label, description, detail, group }) => ({ label, description, detail, group })),
+      rows: rows?.map(({ label, description, detail, group, action, details }) => ({
+        label,
+        description,
+        detail,
+        group,
+        action: Boolean(action),
+        details: Boolean(details),
+      })),
       input: input && { value: input.value, accept: input.accept },
       search: search && { value: search.value },
       back: Boolean(back),
       backLabel: vscode.l10n.t('Back'),
+      detailsLabel: vscode.l10n.t('Details'),
       progressLabel: vscode.l10n.t('Working…'),
     });
   }
@@ -74,7 +82,9 @@ export class EditorScopeView implements ScopeView {
     if (type === 'back') {
       screen.back?.();
     } else if (type === 'row' && Number.isInteger(index) && typeof index === 'number') {
-      screen.rows?.[index]?.action();
+      screen.rows?.[index]?.action?.();
+    } else if (type === 'details' && Number.isInteger(index) && typeof index === 'number') {
+      screen.rows?.[index]?.details?.();
     } else if (type === 'submit' && typeof value === 'string' && screen.input) {
       screen.input.change(value);
       screen.input.submit();
@@ -110,6 +120,9 @@ function editorHtml(nonce: string): string {
   input { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border-color: var(--vscode-input-border, currentColor); }
   #field { width: min(100%, 28rem); box-sizing: border-box; margin-inline-end: .5rem; }
   #rows button { display: block; text-align: start; width: 100%; margin: .35rem 0; overflow-wrap: anywhere; }
+  #rows .connection { display: flex; gap: .35rem; align-items: stretch; }
+  #rows .details { width: auto; }
+  #rows p { overflow-wrap: anywhere; }
   #rows button:has(small) { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   #rows button:has(small):hover { background: var(--vscode-button-secondaryHoverBackground); }
   small { display: block; margin-top: .25rem; }
@@ -157,7 +170,9 @@ function editorHtml(nonce: string): string {
     const status = byId('status');
     status.textContent = model.status || (model.busy ? model.progressLabel : '');
     status.dataset.error = model.error ?? false;
-    byId('destination').replaceChildren(...(model.summary || []).map(line => element('div', line)));
+    const destination = byId('destination');
+    destination.hidden = !model.summary?.length;
+    destination.replaceChildren(...(model.summary || []).map(line => element('div', line)));
     const prompt = byId('prompt');
     prompt.textContent = model.prompt;
     field.hidden = !model.input && !model.search;
@@ -175,11 +190,23 @@ function editorHtml(nonce: string): string {
     const revision = model.revision;
     (model.rows || []).forEach((row, index) => {
       if (row.group && group !== row.group) rows.append(element('h2', group = row.group));
-      const button = element('button', row.label);
-      button.dataset.key = [row.group, row.label, row.description].join('|');
+      const button = element(row.action ? 'button' : 'p', row.label);
+      button.dataset.key = [row.group, row.label, row.description, row.detail].join('|');
       for (const text of [row.description, row.detail]) if (text) button.append(element('small', text));
-      button.onclick = () => send('row', { index, revision });
-      rows.append(button);
+      if (row.action) button.onclick = () => send('row', { index, revision });
+      if (row.details) {
+        const controls = element('div', '');
+        controls.className = 'connection';
+        const details = element('button', model.detailsLabel);
+        details.className = 'details';
+        details.dataset.key = button.dataset.key + '|details';
+        details.setAttribute('aria-label', model.detailsLabel + ' · ' + row.label);
+        details.onclick = () => send('details', { index, revision });
+        controls.append(button, details);
+        rows.append(controls);
+      } else {
+        rows.append(button);
+      }
     });
     if (!previous || previous.step !== model.step || previous.prompt !== model.prompt) {
       (field.hidden ? rows.querySelector('button') || (!byId('back').hidden && byId('back')) : field)?.focus?.();

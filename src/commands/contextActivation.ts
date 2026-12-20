@@ -3,6 +3,7 @@
 import { type DelegatedTenant, discoverManagedTenants } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
+import { presentManagedTenant } from './contextPresentation';
 import { pickNamespace } from './namespacePicker';
 
 export class ContextActivationController {
@@ -56,12 +57,10 @@ export class ContextActivationController {
           choices.push({ label: vscode.l10n.t('Previous page'), action: 'previous' });
         }
         choices.push(
-          ...page.tenants.map((tenant) => ({
-            label: tenant.routeName,
-            description: tenant.tenantId,
-            action: 'tenant' as const,
-            tenant,
-          })),
+          ...page.tenants.map((tenant) => {
+            const { label, fullName } = presentManagedTenant(tenant.routeName, tenant.tenantId);
+            return { label, detail: fullName, action: 'tenant' as const, tenant };
+          }),
         );
         if (page.next && page.next !== cursor) {
           choices.push({ label: vscode.l10n.t('Next page'), action: 'next' });
@@ -76,6 +75,7 @@ export class ContextActivationController {
       choices.push({ label: vscode.l10n.t('Search managed tenants'), action: 'search' });
       const picked = await vscode.window.showQuickPick(choices, {
         placeHolder: vscode.l10n.t('Select an XC tenant'),
+        matchOnDetail: true,
         ignoreFocusOut: true,
       });
       switch (picked?.action) {

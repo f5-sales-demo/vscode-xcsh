@@ -21,11 +21,16 @@ export function registerScopePrototype(
   };
   const run = async (mode: 'create' | 'apply', row?: ContextTreeItem) => {
     const surface = configuration().get('surface');
-    if (surface !== 'quickInput' && surface !== 'editor') {
+    if (mode === 'apply' && surface !== 'quickInput' && surface !== 'editor') {
       return;
     }
     current?.dispose();
-    const controller = new ScopeController(manager, mode, surface, configuration().get('review') === 'exactRecent');
+    const controller = new ScopeController(
+      manager,
+      mode,
+      surface === 'editor' ? 'editor' : 'quickInput',
+      configuration().get('review') === 'exactRecent',
+    );
     current = controller;
     try {
       await controller.run(row?.getContext().name);

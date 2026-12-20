@@ -77,6 +77,7 @@ export interface ScopeTenant {
 export interface PreparedScope {
   readonly selection: SavedSelection;
   readonly routeName?: string;
+  readonly operatingTenantFullName?: string;
   readonly apply: (signal: AbortSignal) => Promise<boolean>;
 }
 
@@ -96,6 +97,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   private readonly store = new ProfileStore(undefined, undefined, () => this.logger.warn('context.read.failed'));
   private readonly legacy: LegacyContexts;
   private readonly changed = new vscode.EventEmitter<void>();
+  private readonly operatingTenantNames = new Map<string, { origin: string; revision: string; fullName: string }>();
   readonly onDidChangeContext = this.changed.event;
   private watcher?: vscode.Disposable;
   private folder?: string;
@@ -172,7 +174,13 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
         }
         this.pendingNamespace = { context };
         const assertCurrent = () => this.assertGeneration(generation);
-        const namespace = await this.verifyNamespace(context, context.defaultNamespace, assertCurrent, undefined, true);
+        const { name: namespace } = await this.verifyNamespace(
+          context,
+          context.defaultNamespace,
+          assertCurrent,
+          undefined,
+          true,
+        );
         assertCurrent();
         this.inherited = { ...context, defaultNamespace: namespace };
         this.pendingNamespace = undefined;
@@ -181,7 +189,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
         const profile = await this.bindProfile(selection, generation);
         this.pendingNamespace = { context: profile.context, profile };
         const assertCurrent = () => this.assertProfile(profile, generation);
-        const namespace = await this.verifyNamespace(
+        const { name: namespace, tenantFullName } = await this.verifyNamespace(
           profile.context,
           selection.namespace,
           assertCurrent,
@@ -189,6 +197,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
           true,
         );
         assertCurrent();
+        this.rememberOperatingTenantName(profile, tenantFullName);
         if (namespace !== selection.namespace) {
           await this.commitSelection({ ...selection, namespace }, profile, generation);
           return;
@@ -365,6 +374,38 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return this.store.reviewTarget({ name });
   }
 
+  getOperatingTenantFullName(profile: Pick<XCSHContext, 'name' | 'apiUrl'>): string | undefined {
+    const cached = this.operatingTenantNames.get(profile.name);
+    if (cached?.origin === profile.apiUrl) {
+      try {
+        const { context, raw } = this.reviewContext(profile.name);
+        if (context.apiUrl === cached.origin && profileRevision(raw) === cached.revision) {
+          return cached.fullName;
+        }
+      } catch {
+        // The profile may have been removed since the list was read.
+      }
+    }
+    return undefined;
+  }
+
+  private rememberOperatingTenantName(profile: ActiveProfile, fullName?: string): void {
+    const { profileId, origin, tenant } = profile.selection;
+    if (!profileId || tenant.kind !== 'operating') {
+      return;
+    }
+    this.operatingTenantNames.delete(profileId);
+    if (fullName) {
+      this.operatingTenantNames.set(profileId, { origin, revision: profileRevision(profile.raw), fullName });
+      if (this.operatingTenantNames.size > 64) {
+        const oldest = this.operatingTenantNames.keys().next();
+        if (!oldest.done) {
+          this.operatingTenantNames.delete(oldest.value);
+        }
+      }
+    }
+  }
+
   async beginScopeReview(signal: AbortSignal): Promise<number> {
     await this.restore;
     signal.throwIfAborted();
@@ -436,11 +477,18 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     generation: number,
     signal: AbortSignal,
   ): Promise<PreparedScope> {
-    const profile = await this.verifyExactScope(source, target, namespace, generation, signal);
+    const { profile, operatingTenantFullName } = await this.verifyExactScope(
+      source,
+      target,
+      namespace,
+      generation,
+      signal,
+    );
     const routeName = profile.context.delegatedTenant?.routeName;
     return {
       selection: profile.selection,
       routeName,
+      operatingTenantFullName,
       apply: (applySignal) => {
         if (source.kind !== 'saved') {
           throw new ContextError(vscode.l10n.t('Save the profile before applying its scope.'));
@@ -451,6 +499,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
           namespace,
           generation,
           applySignal,
+          operatingTenantFullName,
         );
       },
     };
@@ -462,12 +511,13 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     namespace: string,
     generation: number,
     signal: AbortSignal,
-  ): Promise<ActiveProfile> {
+  ) {
     const profile = await this.bindScopeSource(source, target, namespace, generation, signal);
     const assertCurrent = () => this.assertProfile(profile, generation, signal);
-    await this.verifyNamespace(profile.context, namespace, assertCurrent, signal);
+    const { tenantFullName } = await this.verifyNamespace(profile.context, namespace, assertCurrent, signal);
     assertCurrent();
-    return profile;
+    this.rememberOperatingTenantName(profile, tenantFullName);
+    return { profile, operatingTenantFullName: target.tenant.kind === 'operating' ? tenantFullName : undefined };
   }
 
   /** Use after approving an exact destination already displayed in the picker. */
@@ -477,11 +527,23 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     namespace: string,
     generation: number,
     signal: AbortSignal,
+    expectedOperatingTenantFullName?: string,
   ): Promise<boolean> {
     if (target.tenant.kind === 'managed' && !target.routeName) {
       throw new ContextError(vscode.l10n.t('Select the managed tenant route again.'));
     }
-    const exact = await this.verifyExactScope(source, target, namespace, generation, signal);
+    const { profile: exact, operatingTenantFullName } = await this.verifyExactScope(
+      source,
+      target,
+      namespace,
+      generation,
+      signal,
+    );
+    if (expectedOperatingTenantFullName && operatingTenantFullName !== expectedOperatingTenantFullName) {
+      throw new ContextError(
+        vscode.l10n.t('The operating tenant identity changed or is unavailable. Review the destination again.'),
+      );
+    }
     this.assertProfile(exact, generation, signal);
     const active = this.checkActive();
     if (
@@ -525,11 +587,19 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       current.context.delegatedTenant?.routeName === profile.context.delegatedTenant?.routeName;
     const requested = sameTenant ? current.selection.namespace : selection.namespace;
     const assertCurrent = () => this.assertProfile(profile, generation, signal);
-    const verified = await this.verifyNamespace(profile.context, requested, assertCurrent, signal, true, () => {
-      if (sameTenant || (!this.active && !this.inherited)) {
-        this.blockNamespace(profile.context, profile);
-      }
-    });
+    const { name: verified, tenantFullName } = await this.verifyNamespace(
+      profile.context,
+      requested,
+      assertCurrent,
+      signal,
+      true,
+      () => {
+        if (sameTenant || (!this.active && !this.inherited)) {
+          this.blockNamespace(profile.context, profile);
+        }
+      },
+    );
+    this.rememberOperatingTenantName(profile, tenantFullName);
     if (sameTenant && this.active === current && verified === requested) {
       return false;
     }
@@ -614,16 +684,16 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     signal?: AbortSignal,
     fallback = false,
     onMissing?: () => void,
-  ): Promise<string> {
+  ): Promise<{ name: string; tenantFullName?: string }> {
     const deadline = AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]);
     const client = this.namespaceClient(context, assertCurrent);
-    const exists = async (name: string) => {
+    const read = async (name: string) => {
       assertCurrent();
       try {
         const actual = await client.readNamespace(name, deadline);
         await this.verifyManagedRoute(context, deadline);
         deadline.throwIfAborted();
-        return Boolean(actual);
+        return actual && { name, tenantFullName: actual.tenantFullName };
       } catch {
         assertCurrent();
         throw new ContextError(
@@ -636,17 +706,17 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (!isNamespaceName(namespace)) {
       throw new ContextError(vscode.l10n.t('Enter a valid exact namespace name.'));
     }
-    const present = await exists(namespace);
+    const present = await read(namespace);
     assertCurrent();
     if (present) {
-      return namespace;
+      return present;
     }
     onMissing?.();
     if (fallback && namespace !== 'default') {
-      const hasDefault = await exists('default');
+      const verifiedDefault = await read('default');
       assertCurrent();
-      if (hasDefault) {
-        return 'default';
+      if (verifiedDefault) {
+        return verifiedDefault;
       }
     }
     throw new MissingScopeNamespaceError(namespace);
@@ -817,8 +887,11 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       profile?.assertCurrent();
       this.assertNamespaceScope(context);
     };
-    await this.verifyNamespace(context, namespace, assertCurrent, signal);
+    const { tenantFullName } = await this.verifyNamespace(context, namespace, assertCurrent, signal);
     assertCurrent();
+    if (profile) {
+      this.rememberOperatingTenantName(profile, tenantFullName);
+    }
     if (namespace === context.defaultNamespace && !this.pendingNamespace) {
       return;
     }
@@ -878,6 +951,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       throw new ContextError(vscode.l10n.t('Switch profiles before deleting the active profile.'));
     }
     await this.store.deleteContext(name, reviewedRaw);
+    this.operatingTenantNames.delete(name);
     this.checkActive();
     this.changed.fire();
   }

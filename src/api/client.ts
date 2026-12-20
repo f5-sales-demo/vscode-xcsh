@@ -4,8 +4,10 @@ import * as https from 'node:https';
 import {
   assertDelegatedRequest,
   type DelegatedTenant,
+  isManagedTenantId,
   isNamespaceName,
   NAMESPACE_PATH,
+  type NamespaceObject,
   type NamespaceWrite,
   parseNamespaceInventory,
   parseNamespaceObject,
@@ -399,7 +401,11 @@ export class XCSHClient {
     return inventory;
   }
 
-  async readNamespace(name: string, signal?: AbortSignal, tenantId = this.scope?.delegatedTenant?.tenantId) {
+  async readNamespace(
+    name: string,
+    signal?: AbortSignal,
+    tenantId = this.scope?.delegatedTenant?.tenantId,
+  ): Promise<(NamespaceObject & { tenantFullName?: string }) | undefined> {
     if (!isNamespaceName(name)) {
       throw new Error('Invalid namespace name.');
     }
@@ -409,7 +415,8 @@ export class XCSHClient {
       if (!namespace) {
         throw new Error('The API returned an invalid namespace or a different target.');
       }
-      return namespace;
+      const tenant = (body as { system_metadata?: { tenant?: unknown } }).system_metadata?.tenant;
+      return isManagedTenantId(tenant) ? { ...namespace, tenantFullName: tenant } : namespace;
     } catch (error) {
       if (error instanceof XCSHApiError && error.isNotFound && !error.isApiGroupNotFound) {
         return undefined;

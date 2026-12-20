@@ -5,7 +5,8 @@ export interface ScopeRow {
   description?: string;
   detail?: string;
   group?: string;
-  action: () => void;
+  action?: () => void;
+  details?: () => void;
 }
 
 export interface ScopeScreen {
