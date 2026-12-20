@@ -187,18 +187,26 @@ async function downloadFile(url: string, dest: string): Promise<void> {
   });
 }
 
-/**
- * Extract zip file using system unzip command
- */
+export function specArchiveExtractionCommand(
+  zipPath: string,
+  destDir: string,
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } {
+  return platform === 'win32'
+    ? { command: 'tar.exe', args: ['-xf', zipPath, '-C', destDir] }
+    : { command: 'unzip', args: ['-o', zipPath, '-d', destDir] };
+}
+
+/** Extract the checksum-verified ZIP with the native platform tool. */
 function extractZip(zipPath: string, destDir: string): void {
   // Ensure destination exists
   if (!fs.existsSync(destDir)) {
     fs.mkdirSync(destDir, { recursive: true });
   }
 
-  // Use unzip command (available on macOS, Linux, and Windows with Git Bash)
+  const extraction = specArchiveExtractionCommand(zipPath, destDir);
   try {
-    execFileSync('unzip', ['-o', zipPath, '-d', destDir], { stdio: 'pipe' });
+    execFileSync(extraction.command, extraction.args, { stdio: 'pipe' });
   } catch (error) {
     throw new Error(`Failed to extract zip: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
