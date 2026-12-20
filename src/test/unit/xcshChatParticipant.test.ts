@@ -6,7 +6,10 @@ import type { XCSHContext } from '../../config/contextTypes';
 import {
   buildFollowups,
   buildPromptWithContext,
+  findContextProfile,
+  formatContextList,
   formatContextResponse,
+  formatContextShow,
   formatStatusResponse,
   PARTICIPANT_ID,
 } from '../../xcsh/chatParticipant';
@@ -144,6 +147,36 @@ describe('formatContextResponse', () => {
   it('returns message when no context active', () => {
     const result = formatContextResponse(null);
     expect(result).toContain('No active');
+  });
+});
+
+describe('local context reports', () => {
+  const profile: XCSHContext = {
+    name: '00000000-0000-4000-8000-000000000001',
+    apiUrl: 'https://tenant.example.test',
+    apiToken: 'private-token',
+    defaultNamespace: 'application',
+  };
+
+  it('lists selectors without credentials', () => {
+    const report = formatContextList([profile], profile);
+    expect(report).toContain(profile.name);
+    expect(report).toContain('(active)');
+    expect(report).not.toContain(profile.apiToken);
+  });
+
+  it('shows endpoint and selector but never credentials', () => {
+    const report = formatContextShow(profile);
+    expect(report).toContain(profile.name);
+    expect(report).toContain(profile.apiUrl);
+    expect(report).toContain('Configured');
+    expect(report).not.toContain(profile.apiToken);
+  });
+
+  it('requires an exact selector when tenant scopes are duplicated', () => {
+    const peer = { ...profile, name: '00000000-0000-4000-8000-000000000002', apiToken: 'peer-token' };
+    expect(findContextProfile([profile, peer], 'tenant')).toBeNull();
+    expect(findContextProfile([profile, peer], `tenant@${peer.name}`)).toBe(peer);
   });
 });
 

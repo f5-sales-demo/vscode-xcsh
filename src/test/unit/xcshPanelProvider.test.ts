@@ -29,6 +29,7 @@ function createMockBridge() {
 function createMockContextManager(activeContext: XCSHContext | null = null) {
   return {
     getActiveContext: jest.fn().mockResolvedValue(activeContext),
+    getContexts: jest.fn().mockResolvedValue(activeContext ? [activeContext] : []),
   } as unknown as ContextManagerInterface;
 }
 
@@ -104,8 +105,15 @@ describe('XcshPanelProvider', () => {
         apiToken: 'secret',
         defaultNamespace: 'default',
       });
+      const activeContext = {
+        name: 'test-context',
+        apiUrl: 'https://example.invalid/api',
+        apiToken: 'secret',
+        defaultNamespace: 'default',
+      };
       const contextManager = {
         getActiveContext: getActiveContextMock,
+        getContexts: jest.fn().mockResolvedValue([activeContext]),
       } as unknown as ContextManagerInterface;
       const provider = new XcshPanelProvider(mockUri, bridge, contextManager);
       const { mockWebviewView, messageHandlers: handlers } = createMockWebviewView();
@@ -202,7 +210,8 @@ describe('XcshPanelProvider', () => {
     });
 
     it.each([
-      ['/context list', 'Active Context'],
+      ['/context list', 'test-context'],
+      ['/context show', 'Profile ID'],
       ['/status', 'xcsh** v21.11.4'],
       ['/resources', 'Browse resources'],
     ])('handles %s locally and settles the webview turn', async (text, expectedText) => {
@@ -222,6 +231,25 @@ describe('XcshPanelProvider', () => {
       expect(postMessageMock).toHaveBeenLastCalledWith({
         type: 'from-extension',
         message: { type: 'turn_end' },
+      });
+    });
+
+    it('routes bare /context to the native picker without an RPC worker', async () => {
+      const vscodeApi = await import('vscode');
+      jest.mocked(vscodeApi.commands.executeCommand).mockClear();
+      postMessageMock.mockClear();
+
+      dispatch({ type: 'prompt', text: '/context' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(promptMock).not.toHaveBeenCalled();
+      expect(vscodeApi.commands.executeCommand).toHaveBeenCalledWith('xcsh.openContextPicker');
+      expect(postMessageMock).toHaveBeenCalledWith({
+        type: 'from-extension',
+        message: expect.objectContaining({
+          type: 'message_update',
+          text: expect.stringContaining('native profile picker'),
+        }),
       });
     });
 
@@ -409,13 +437,22 @@ describe('structured interaction forwarding', () => {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- Jest inspects this mock without invoking it.
     expect(mockWebviewView.webview.postMessage).toHaveBeenCalledWith({
       type: 'from-extension',
-      message: { type: 'interaction_snapshot', sessionId: 's', revision: 1, pending, plan: undefined },
+      message: {
+        type: 'interaction_snapshot',
+        sessionId: 's',
+        revision: 1,
+        pending,
+        plan: undefined,
+      },
     });
   });
 
   it('forwards an explicit reply and returns its correlated receipt', async () => {
     const bridge = createMockBridge();
-    (bridge.sendCommand as jest.Mock).mockResolvedValue({ success: true, data: { accepted: true } });
+    (bridge.sendCommand as jest.Mock).mockResolvedValue({
+      success: true,
+      data: { accepted: true },
+    });
     const provider = new XcshPanelProvider({ fsPath: '/test' } as vscode.Uri, bridge, createMockContextManager());
     const { mockWebviewView, messageHandlers } = createMockWebviewView();
     provider.resolveWebviewView(

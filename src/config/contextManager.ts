@@ -8,11 +8,14 @@ import {
   type ContextHandoff,
   DuplicateContextError,
   delegatedApiBase,
+  type ExportBundle,
+  type ImportResult,
   isContextId,
   isNamespaceName,
   isSavedContextToken,
   isSensitiveEnvKey,
   newContextId,
+  type PreparedProfileImport,
   ProfileStore,
   parseSavedSelection,
   type SavedSelection,
@@ -42,10 +45,17 @@ import {
 import { LegacyContexts, readLegacyFile } from './legacyContexts';
 
 const BINDING_KEY = 'xcsh.verifiedContext.v1';
+const HISTORY_KEY = 'xcsh.verifiedContextHistory.v1';
+const HISTORY_LIMIT = 8;
 const INHERITED = 'environment';
 type WorkspaceState = Pick<vscode.Memento, 'get' | 'update'>;
 type VerifiedProfile = Awaited<ReturnType<typeof verifyProfileSelection>>;
 type ActiveProfile = VerifiedProfile & { selection: SavedSelection };
+export interface VerifiedScopeHistoryEntry {
+  selection: SavedSelection;
+  routeName?: string;
+  verifiedAt: string;
+}
 export interface LegacyContextChoice {
   readonly label: string;
   readonly file: string;
@@ -78,6 +88,10 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   private key(): string {
     return `${BINDING_KEY}:${this.folder ?? ''}`;
+  }
+
+  private historyKey(): string {
+    return `${HISTORY_KEY}:${this.folder ?? ''}`;
   }
 
   initFileWatcher(folder?: string): void {
@@ -117,7 +131,10 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       const selection = parseSavedSelection(saved);
       const verified = await verifyProfileSelection(this.store, selection);
       if (generation === this.generation) {
-        this.active = { ...verified, selection: { ...selection, namespace: verified.context.defaultNamespace } };
+        this.active = {
+          ...verified,
+          selection: { ...selection, namespace: verified.context.defaultNamespace },
+        };
         this.scopeRevision++;
       }
     } catch {
@@ -157,7 +174,12 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (!apiUrl || !apiToken || !isSavedContextToken(apiToken)) {
       return null;
     }
-    return { name: INHERITED, apiUrl, apiToken, defaultNamespace: isNamespaceName(namespace) ? namespace : 'default' };
+    return {
+      name: INHERITED,
+      apiUrl,
+      apiToken,
+      defaultNamespace: isNamespaceName(namespace) ? namespace : 'default',
+    };
   }
 
   async getActiveContext(): Promise<XCSHContext | null> {
@@ -186,6 +208,41 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return this.store.listContexts();
   }
 
+  inspectContextChoices() {
+    return this.store.inspectChoices();
+  }
+
+  getVerifiedScopeHistory(): VerifiedScopeHistoryEntry[] {
+    const value = this.state?.get<unknown>(this.historyKey());
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    return value
+      .flatMap((entry) => {
+        try {
+          if (!entry || typeof entry !== 'object') {
+            return [];
+          }
+          const candidate = entry as Record<string, unknown>;
+          const selection = parseSavedSelection(candidate.selection);
+          const verifiedAt = candidate.verifiedAt;
+          const routeName = candidate.routeName;
+          return typeof verifiedAt === 'string' && (routeName === undefined || typeof routeName === 'string')
+            ? [{ selection, routeName, verifiedAt }]
+            : [];
+        } catch {
+          return [];
+        }
+      })
+      .slice(0, HISTORY_LIMIT);
+  }
+
+  getRememberedNamespace(profileId: string, tenant: TenantSelection): string | undefined {
+    return this.getVerifiedScopeHistory().find(
+      (entry) => entry.selection.profileId === profileId && isDeepStrictEqual(entry.selection.tenant, tenant),
+    )?.selection.namespace;
+  }
+
   async getContext(name: string): Promise<XCSHContext | null> {
     const active = await this.getActiveContext();
     if (active && (active.name === name || activeContextLocator(active) === name)) {
@@ -198,6 +255,21 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     }
   }
 
+  prepareProfileImport(bundle: unknown): PreparedProfileImport {
+    return this.store.prepareImport(bundle, { overwrite: true });
+  }
+
+  exportMaskedProfiles(names?: string[]): Promise<ExportBundle> {
+    return this.store.exportContexts({ names, includeToken: false });
+  }
+
+  async commitProfileImport(prepared: PreparedProfileImport): Promise<ImportResult> {
+    const result = await prepared.commit();
+    this.checkActive();
+    this.changed.fire();
+    return result;
+  }
+
   reviewContext(name: string) {
     return this.store.reviewTarget({ name });
   }
@@ -208,7 +280,8 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     expectedRoute?: string,
     namespace = 'default',
     expectedRevision?: string,
-  ): Promise<void> {
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     const generation = ++this.generation;
     const { context, raw } = this.store.reviewTarget({ name });
     if (expectedRevision !== undefined && raw !== expectedRevision) {
@@ -220,9 +293,21 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       tenant,
       namespace: isNamespaceName(namespace) ? namespace : 'default',
     };
-    const verified = await verifyProfileSelection(this.store, selection, { expectedRoute });
+    const verified = await verifyProfileSelection(this.store, selection, { expectedRoute, signal });
+    const current = this.checkActive();
+    if (
+      current &&
+      current.selection.profileId === selection.profileId &&
+      current.selection.origin === selection.origin &&
+      isDeepStrictEqual(current.selection.tenant, selection.tenant) &&
+      current.context.delegatedTenant?.routeName === verified.context.delegatedTenant?.routeName
+    ) {
+      current.assertCurrent();
+      return false;
+    }
     const next = { ...selection, namespace: verified.context.defaultNamespace };
     await this.commitSelection(next, verified, generation);
+    return true;
   }
 
   private async commitSelection(
@@ -251,18 +336,40 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       this.selectionRequired = true;
       this.scopeRevision++;
       this.changed.fire();
+      await this.rememberSelection(selection, verified.context.delegatedTenant?.routeName);
     });
     this.writes = operation.catch(() => {});
     await operation;
   }
 
-  async addContext(context: XCSHContext): Promise<string> {
+  private async rememberSelection(selection: SavedSelection, routeName?: string): Promise<void> {
+    const entry: VerifiedScopeHistoryEntry = {
+      selection,
+      routeName,
+      verifiedAt: new Date().toISOString(),
+    };
+    const scope = (value: VerifiedScopeHistoryEntry) =>
+      JSON.stringify([value.selection.profileId, value.selection.tenant]);
+    const history = [entry, ...this.getVerifiedScopeHistory().filter((value) => scope(value) !== scope(entry))].slice(
+      0,
+      HISTORY_LIMIT,
+    );
+    try {
+      await this.state?.update(this.historyKey(), history);
+    } catch {
+      this.logger.warn('context.read.failed');
+    }
+  }
+
+  async addContext(context: XCSHContext, signal?: AbortSignal): Promise<string> {
     const { apiUrl, apiToken } = context;
     const duplicates = this.store.checkConnectionCredentials(apiUrl, apiToken);
     if (duplicates.length) {
       throw new DuplicateContextError(duplicates);
     }
-    const { validation, delegatedAccess } = await verifyDraftCredentials(apiUrl, apiToken);
+    const { validation, delegatedAccess } = await verifyDraftCredentials(apiUrl, apiToken, {
+      signal,
+    });
     if (validation.status !== 'connected') {
       throw new ContextError(vscode.l10n.t('The API could not verify the supplied credentials.'));
     }
@@ -276,7 +383,12 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return name;
   }
 
-  async updateContext(name: string, updates: Partial<XCSHContext>, reviewedRaw?: string): Promise<void> {
+  async updateContext(
+    name: string,
+    updates: Partial<XCSHContext>,
+    reviewedRaw?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const { context, raw } = this.reviewContext(name);
     if (reviewedRaw !== undefined && reviewedRaw !== raw) {
       throw new ContextError(vscode.l10n.t('The saved profile changed. Reopen the editor to review it again.'));
@@ -287,7 +399,9 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       if (!origin || (origin !== context.apiUrl && next.apiToken === context.apiToken)) {
         throw new ContextError(vscode.l10n.t('Provide a new API token when changing the tenant endpoint.'));
       }
-      const { validation, delegatedAccess } = await verifyDraftCredentials(origin, next.apiToken);
+      const { validation, delegatedAccess } = await verifyDraftCredentials(origin, next.apiToken, {
+        signal,
+      });
       if (validation.status !== 'connected') {
         throw new ContextError(vscode.l10n.t('The API could not verify the supplied credentials.'));
       }
@@ -299,23 +413,27 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     this.changed.fire();
   }
 
-  async setContextEnv(name: string, key: string, value: string): Promise<void> {
+  async setContextEnv(name: string, key: string, value: string, reviewedRaw?: string): Promise<void> {
     const { context, raw } = this.reviewContext(name);
     const sensitiveKeys = new Set(context.sensitiveKeys);
     if (isSensitiveEnvKey(key)) {
       sensitiveKeys.add(key);
     }
-    await this.updateContext(name, { env: { ...context.env, [key]: value }, sensitiveKeys: [...sensitiveKeys] }, raw);
+    await this.updateContext(
+      name,
+      { env: { ...context.env, [key]: value }, sensitiveKeys: [...sensitiveKeys] },
+      reviewedRaw ?? raw,
+    );
   }
 
-  async unsetContextEnv(name: string, key: string): Promise<void> {
+  async unsetContextEnv(name: string, key: string, reviewedRaw?: string): Promise<void> {
     const { context, raw } = this.reviewContext(name);
     const env = { ...context.env };
     delete env[key];
     await this.updateContext(
       name,
       { env, sensitiveKeys: context.sensitiveKeys?.filter((entry) => entry !== key) },
-      raw,
+      reviewedRaw ?? raw,
     );
   }
 
@@ -345,6 +463,9 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   }
 
   async deleteContext(name: string, reviewedRaw?: string): Promise<void> {
+    if (this.checkActive()?.context.name === name) {
+      throw new ContextError(vscode.l10n.t('Switch profiles before deleting the active profile.'));
+    }
     await this.store.deleteContext(name, reviewedRaw);
     this.checkActive();
     this.changed.fire();
@@ -360,11 +481,31 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   }
 
   async validateContext(name: string): Promise<boolean> {
+    const active = this.checkActive();
+    if (active?.context.name === name) {
+      try {
+        await verifyProfileSelection(this.store, active.selection, {
+          expectedRoute: active.context.delegatedTenant?.routeName,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
     const { context } = this.reviewContext(name);
     return (
       (await verifyDraftCredentials(context.apiUrl, context.apiToken, { deferDiscovery: true })).validation.status ===
       'connected'
     );
+  }
+
+  async validateSelection(selection: SavedSelection, expectedRoute?: string): Promise<boolean> {
+    try {
+      await verifyProfileSelection(this.store, selection, { expectedRoute });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   getTokenHealth(context: XCSHContext) {
@@ -462,7 +603,10 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     const sourceRaw = source === choice.file ? raw : readLegacyFile(source);
     const stored =
       alias || (pointer && isContextId(name))
-        ? { context: this.store.resolveTarget({ name: alias?.profileId ?? name }), secret: undefined }
+        ? {
+            context: this.store.resolveTarget({ name: alias?.profileId ?? name }),
+            secret: undefined,
+          }
         : await this.legacy.read(sourceRaw, name);
     if (alias && stored.context?.apiUrl !== alias.origin) {
       throw new ContextError(vscode.l10n.t('The migrated connection endpoint changed. Review the workspace link.'));

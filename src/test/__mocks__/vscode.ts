@@ -149,6 +149,21 @@ export const window = {
   showQuickPick: jest.fn(),
   showOpenDialog: jest.fn(),
   showSaveDialog: jest.fn(),
+  createQuickPick: jest.fn(() => ({
+    title: '',
+    placeholder: '',
+    matchOnDescription: false,
+    matchOnDetail: false,
+    items: [],
+    activeItems: [],
+    selectedItems: [],
+    onDidAccept: jest.fn(() => ({ dispose: jest.fn() })),
+    onDidTriggerItemButton: jest.fn(() => ({ dispose: jest.fn() })),
+    onDidHide: jest.fn(() => ({ dispose: jest.fn() })),
+    show: jest.fn(),
+    hide: jest.fn(),
+    dispose: jest.fn(),
+  })),
   createOutputChannel: jest.fn(() => ({
     appendLine: jest.fn(),
     append: jest.fn(),
@@ -166,7 +181,15 @@ export const window = {
     onDidExpandElement: jest.fn(),
   })),
   registerTreeDataProvider: jest.fn(),
-  withProgress: jest.fn((_options, task) => task({ report: jest.fn() }, { isCancellationRequested: false })),
+  withProgress: jest.fn((_options, task) =>
+    task(
+      { report: jest.fn() },
+      {
+        isCancellationRequested: false,
+        onCancellationRequested: jest.fn(() => ({ dispose: jest.fn() })),
+      },
+    ),
+  ),
   activeTextEditor: undefined,
   visibleTextEditors: [],
   onDidChangeActiveTextEditor: jest.fn(),

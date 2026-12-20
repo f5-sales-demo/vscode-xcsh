@@ -44,6 +44,10 @@ suite('Extension Test Suite', () => {
     const expectedCommands = [
       'xcsh.refresh',
       'xcsh.addContext',
+      'xcsh.openContextPicker',
+      'xcsh.switchTenant',
+      'xcsh.importProfiles',
+      'xcsh.exportProfiles',
       'xcsh.editContext',
       'xcsh.deleteContext',
       'xcsh.setActiveContext',

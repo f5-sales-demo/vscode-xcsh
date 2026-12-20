@@ -10,7 +10,7 @@ import { getLogger } from '../utils/logger';
 import { MAX_ATTACHMENT_BYTES } from './attachment';
 import { resolveAttachments } from './attachmentResolvers';
 import type { Attachment, FileAttachment, HostAttachmentCategory } from './attachmentTypes';
-import { formatContextResponse, formatStatusResponse } from './chatParticipant';
+import { findContextProfile, formatContextList, formatContextShow, formatStatusResponse } from './chatParticipant';
 import { HOST_TOOL_DEFINITIONS } from './hostTools';
 import { isInteractionCommand } from './interactions/transport';
 import type { XcshRpcBridge } from './rpcBridge';
@@ -292,7 +292,12 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
           snapshot: { revision: number; pending: unknown[] };
           plan?: unknown;
         };
-        await post({ type: 'interaction_snapshot', sessionId: data.sessionId, ...data.snapshot, plan: data.plan });
+        await post({
+          type: 'interaction_snapshot',
+          sessionId: data.sessionId,
+          ...data.snapshot,
+          plan: data.plan,
+        });
       } else if ('responseId' in msg) {
         await post({
           type: 'interaction_receipt',
@@ -302,7 +307,11 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
       }
     } catch {
       if ('responseId' in msg) {
-        await post({ type: 'interaction_receipt', responseId: String(msg.responseId), accepted: false });
+        await post({
+          type: 'interaction_receipt',
+          responseId: String(msg.responseId),
+          accepted: false,
+        });
       }
     }
   }
@@ -312,18 +321,22 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
    * accepted so prompts such as `/context list` retain the same local semantics
    * instead of being sent to the model as an open-ended agent request.
    */
-  private parseSlashCommand(text: string): 'status' | 'context' | 'resources' | null {
-    const match = /^\/(status|context|resources)(?:\s|$)/i.exec(text.trim());
+  private parseSlashCommand(text: string): { command: 'status' | 'context' | 'resources'; args: string } | null {
+    const match = /^\/(status|context|resources)(?:\s+(.*))?$/i.exec(text.trim());
     const command = match?.[1]?.toLowerCase();
     if (command === 'status' || command === 'context' || command === 'resources') {
-      return command;
+      return { command, args: match?.[2]?.trim() ?? '' };
     }
     return null;
   }
 
   /** Resolve a sidebar slash command locally and always settle its UI turn. */
-  private async handleSlashCommand(command: 'status' | 'context' | 'resources'): Promise<void> {
+  private async handleSlashCommand(input: {
+    command: 'status' | 'context' | 'resources';
+    args: string;
+  }): Promise<void> {
     let response: string;
+    const { command, args } = input;
 
     if (command === 'status') {
       try {
@@ -335,7 +348,21 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
       try {
         const activeContext = await this.contextManager.getActiveContext();
         if (command === 'context') {
-          response = formatContextResponse(activeContext);
+          const [subcommand, ...selectorParts] = args.split(/\s+/);
+          if (!args) {
+            await vscode.commands.executeCommand('xcsh.openContextPicker');
+            response = vscode.l10n.t('Opened the native profile picker.');
+          } else if (subcommand?.toLowerCase() === 'list') {
+            response = formatContextList(await this.contextManager.getContexts(), activeContext);
+          } else if (subcommand?.toLowerCase() === 'show') {
+            const selector = selectorParts.join(' ');
+            response = formatContextShow(
+              selector ? findContextProfile(await this.contextManager.getContexts(), selector) : activeContext,
+            );
+          } else {
+            await vscode.commands.executeCommand('xcsh.openContextPicker');
+            response = vscode.l10n.t('Profile changes use the native profile picker.');
+          }
         } else if (!activeContext) {
           response = vscode.l10n.t('No active xcsh context. Use the **xcsh: Add Context** command to configure one.');
         } else {
