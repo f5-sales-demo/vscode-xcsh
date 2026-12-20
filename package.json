@@ -239,6 +239,30 @@
         "icon": "$(add)"
       },
       {
+        "command": "xcsh.openContextPicker",
+        "title": "Select Profile or Tenant",
+        "category": "xcsh",
+        "icon": "$(account)"
+      },
+      {
+        "command": "xcsh.switchTenant",
+        "title": "Switch Tenant",
+        "category": "xcsh",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "xcsh.importProfiles",
+        "title": "Import Profile Bundle",
+        "category": "xcsh",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "xcsh.exportProfiles",
+        "title": "Export Masked Profile Bundle",
+        "category": "xcsh",
+        "icon": "$(cloud-upload)"
+      },
+      {
         "command": "xcsh.editContext",
         "title": "%command.editContext.title%",
         "category": "xcsh",
@@ -591,7 +615,7 @@
           "group": "navigation@2"
         },
         {
-          "command": "xcsh.addContext",
+          "command": "xcsh.openContextPicker",
           "when": "view == xcsh.profiles",
           "group": "navigation"
         },
@@ -689,12 +713,12 @@
         },
         {
           "command": "xcsh.selectActiveNamespace",
-          "when": "view == xcsh.explorer && viewItem =~ /^namespace:active(?::builtin)?$/",
+          "when": "view == xcsh.explorer && viewItem =~ /^namespace[:]active(?:[:]builtin)?$/",
           "group": "inline"
         },
         {
           "command": "xcsh.deleteNamespace",
-          "when": "view == xcsh.explorer && viewItem =~ /^namespace:active$/",
+          "when": "view == xcsh.explorer && viewItem =~ /^namespace[:]active$/",
           "group": "1_namespace@1"
         },
         {
@@ -1109,7 +1133,7 @@
   "dependencies": {
     "@f5-sales-demo/pi-resource-management": "^23.9.5",
     "@f5-sales-demo/pi-utils": "^23.9.5",
-    "@f5-sales-demo/xcsh-f5-core": "26.21.0",
+    "@f5-sales-demo/xcsh-f5-core": "26.23.1",
     "dompurify": "3.5.1",
     "marked": "^18.1.1",
     "react": "^19.3.1",

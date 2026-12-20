@@ -10,7 +10,12 @@ import { getLocalContextsDir } from '../../config/contextPaths';
 import { activeContextLocator } from '../../config/contextTypes';
 
 const origin = 'https://synthetic.example.test';
-const profile = { name: 'fixture', apiUrl: origin, apiToken: 'fixture-token', defaultNamespace: 'default' };
+const profile = {
+  name: 'fixture',
+  apiUrl: origin,
+  apiToken: 'fixture-token',
+  defaultNamespace: 'default',
+};
 
 function memoryState() {
   const values = new Map<string, unknown>();
@@ -87,7 +92,24 @@ describe('verified editor contexts', () => {
     expect(JSON.parse(raw)).not.toHaveProperty('defaultNamespace');
     await a.setActiveContext(id);
     await a.setContextNamespace(id, 'app');
+    const before = await a.getHandoff();
+    expect(a.getVerifiedScopeHistory()).toHaveLength(1);
+    expect(a.getRememberedNamespace(id, { kind: 'operating' })).toBe('app');
+    expect(await a.setActiveContext(id, { kind: 'operating' }, undefined, 'default', raw)).toBe(false);
+    expect(await a.getHandoff()).toMatchObject({ revision: before.revision });
+    expect((await a.getActiveContext())?.defaultNamespace).toBe('app');
+    await expect(a.deleteContext(id, raw)).rejects.toThrow('Switch profiles');
     expect(store.reviewTarget({ name: id }).raw).toBe(raw);
+    const other = await store.createContext({ ...profile, apiToken: 'other-token' });
+    await a.setActiveContext(other.name);
+    await a.setActiveContext(
+      id,
+      { kind: 'operating' },
+      undefined,
+      a.getRememberedNamespace(id, { kind: 'operating' }),
+      raw,
+    );
+    expect(await a.getActiveContext()).toMatchObject({ name: id, defaultNamespace: 'app' });
     const reload = manager();
     expect(await reload.getActiveContext()).toMatchObject({ name: id, defaultNamespace: 'app' });
     expect(await manager(path.join(root, 'other')).getActiveContext()).toBeNull();
@@ -105,7 +127,10 @@ describe('verified editor contexts', () => {
     await a.setActiveContext(selected.name);
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
     await expect(a.setActiveContext(other.name)).rejects.toThrow('Unable to verify');
-    expect(await a.getActiveContext()).toMatchObject({ name: selected.name, apiToken: profile.apiToken });
+    expect(await a.getActiveContext()).toMatchObject({
+      name: selected.name,
+      apiToken: profile.apiToken,
+    });
     await store.deleteContext(selected.name);
     const restored = manager();
     expect(await restored.getActiveContext()).toBeNull();
@@ -115,8 +140,8 @@ describe('verified editor contexts', () => {
   it('binds managed scope to the immutable ID and rejects a reassigned route and stale handles', async () => {
     const saved = await store.createContext({ ...profile, delegatedAccess: true });
     const a = manager();
-    let discovered = 'managed-id';
-    let routed = 'managed-id';
+    let discovered = 'customer-123';
+    let routed = 'customer-123';
     fetchMock.mockImplementation((input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith('/managed_tenants_by_user')) {
@@ -124,17 +149,17 @@ describe('verified editor contexts', () => {
       }
       return Promise.resolve(Response.json({ items: [{ name: 'default', tenant: routed }] }));
     });
-    await a.setActiveContext(saved.name, { kind: 'managed', tenantId: 'managed-id' }, 'delegate');
+    await a.setActiveContext(saved.name, { kind: 'managed', tenantId: 'customer-123' }, 'delegate');
     const context = await a.getActiveContext();
-    expect(context?.delegatedTenant).toEqual({ tenantId: 'managed-id', routeName: 'delegate' });
+    expect(context?.delegatedTenant).toEqual({ tenantId: 'customer-123', routeName: 'delegate' });
     if (!context) {
       throw new Error('Expected managed context');
     }
     const client = await a.getClient(activeContextLocator(context));
-    routed = 'another-id';
+    routed = 'demo';
     await expect(client.listNamespaces()).rejects.toThrow('managed tenant route');
     expect(await a.getActiveContext()).toBeNull();
-    discovered = 'another-id';
+    discovered = 'demo';
     expect(await manager().getActiveContext()).toBeNull();
   });
 
@@ -145,7 +170,10 @@ describe('verified editor contexts', () => {
     await a.setActiveContext(id);
     await a.manageScim(id, 'set', raw, 'fixture-scim-key');
     fetchMock.mockResolvedValueOnce(Response.json({ Resources: [{ id: 'ignored' }] }));
-    expect(await a.manageScim(id, 'validate', raw)).toEqual({ status: 'connected', httpStatus: 200 });
+    expect(await a.manageScim(id, 'validate', raw)).toEqual({
+      status: 'connected',
+      httpStatus: 200,
+    });
     const call = fetchMock.mock.calls.at(-1);
     expect(call?.[0]).toBe(origin + SCIM_VALIDATION_PATH);
     expect(call?.[1]?.headers).toMatchObject({ Authorization: 'Bearer fixture-scim-key' });
@@ -164,7 +192,13 @@ describe('verified editor contexts', () => {
     await secrets.store(secretKey, JSON.stringify({ apiToken: profile.apiToken, env: {} }));
     fs.mkdirSync(store.contextsDir, { recursive: true });
     const file = path.join(store.contextsDir, `${name}.json`);
-    const raw = JSON.stringify({ ...profile, name, apiToken: '<SECRET_STORAGE>', credentialId, version: 1 });
+    const raw = JSON.stringify({
+      ...profile,
+      name,
+      apiToken: '<SECRET_STORAGE>',
+      credentialId,
+      version: 1,
+    });
     fs.writeFileSync(file, raw);
     const choice = { label: name, file };
     state.update.mockRejectedValueOnce(new Error('write failed'));
@@ -197,7 +231,10 @@ describe('verified editor contexts', () => {
     const approve = jest.fn(() => Promise.resolve(true));
     const id = await a.migrateLegacy({ label: 'fixture', file, workspace: root }, approve);
     expect(approve).not.toHaveBeenCalled();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ context: id, overrides: { defaultNamespace: 'app' } });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      context: id,
+      overrides: { defaultNamespace: 'app' },
+    });
     expect(await a.getActiveContext()).toMatchObject({ name: id, defaultNamespace: 'app' });
   });
 });

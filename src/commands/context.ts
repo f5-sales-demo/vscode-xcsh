@@ -9,7 +9,9 @@ import { buildSelectableNamespaces } from '../tree/xcshExplorer';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
 import { ContextActivationController } from './contextActivation';
 import { ContextAddController } from './contextAddWizard';
+import { ContextBundleController } from './contextBundles';
 import { ContextEditController, type ContextEditTarget } from './contextEdit';
+import { ContextPickerController } from './contextPicker';
 
 /**
  * Resolve the target context name: use the tree node if invoked from the view,
@@ -18,9 +20,12 @@ import { ContextEditController, type ContextEditTarget } from './contextEdit';
  */
 async function selectContextName(
   contextManager: ContextManager,
-  node: ContextTreeItem | undefined,
+  node: ContextTreeItem | string | undefined,
   placeHolder: string,
 ): Promise<string | undefined> {
+  if (typeof node === 'string') {
+    return node;
+  }
   if (node) {
     return node.getContext().name;
   }
@@ -44,14 +49,26 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
   context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.addContext', async () => {
       await withErrorHandling(async () => {
-        const name = await new ContextAddController(contextManager).run();
-        if (!name) {
+        const result = await new ContextAddController(contextManager).run();
+        if (!result) {
           return;
         }
-
-        showInfo(vscode.l10n.t('Context "{0}" added and verified', name));
+        showInfo(
+          result.applied
+            ? vscode.l10n.t('Profile "{0}" saved and applied.', result.name)
+            : vscode.l10n.t('Profile "{0}" saved but not applied.', result.name),
+        );
       }, 'Add context');
     }),
+    vscode.commands.registerCommand('xcsh.openContextPicker', () =>
+      withErrorHandling(() => new ContextPickerController(contextManager).run(), 'Select profile'),
+    ),
+    vscode.commands.registerCommand('xcsh.importProfiles', () =>
+      withErrorHandling(() => new ContextBundleController(contextManager).importBundle(), 'Import profiles'),
+    ),
+    vscode.commands.registerCommand('xcsh.exportProfiles', () =>
+      withErrorHandling(() => new ContextBundleController(contextManager).exportBundle(), 'Export profiles'),
+    ),
   );
 
   // EDIT CONTEXT
@@ -63,7 +80,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
 
   // MANAGE CONTEXT ENV VARS
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.manageContextEnv', async (node?: ContextTreeItem) => {
+    vscode.commands.registerCommand('xcsh.manageContextEnv', async (node?: ContextTreeItem | string) => {
       await withErrorHandling(async () => {
         const contextName = await selectContextName(
           contextManager,
@@ -74,11 +91,14 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           return;
         }
 
-        const ctx = await contextManager.getContext(contextName);
-        if (!ctx) {
+        let reviewed: ReturnType<ContextManager['reviewContext']>;
+        try {
+          reviewed = contextManager.reviewContext(contextName);
+        } catch {
           showWarning(vscode.l10n.t('Context "{0}" not found', contextName));
           return;
         }
+        const ctx = reviewed.context;
 
         const envKeys = Object.keys(ctx.env ?? {}).sort();
         const setLabel = vscode.l10n.t('$(add) Add or update a variable');
@@ -128,7 +148,20 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           if (value === undefined) {
             return;
           }
-          await contextManager.setContextEnv(contextName, key, value);
+          const approve = vscode.l10n.t('Save Environment Change');
+          if (
+            (await vscode.window.showWarningMessage(
+              vscode.l10n.t('Set {0} on {1}?', key, contextSelector(ctx)),
+              {
+                modal: true,
+                detail: vscode.l10n.t('The value will be stored with the selected profile.'),
+              },
+              approve,
+            )) !== approve
+          ) {
+            return;
+          }
+          await contextManager.setContextEnv(contextName, key, value, reviewed.raw);
           showInfo(vscode.l10n.t('Set {0} on context "{1}"', key, contextName));
         } else {
           const key = await vscode.window.showQuickPick(envKeys, {
@@ -138,7 +171,17 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           if (!key) {
             return;
           }
-          await contextManager.unsetContextEnv(contextName, key);
+          const approve = vscode.l10n.t('Remove Environment Variable');
+          if (
+            (await vscode.window.showWarningMessage(
+              vscode.l10n.t('Remove {0} from {1}?', key, contextSelector(ctx)),
+              { modal: true },
+              approve,
+            )) !== approve
+          ) {
+            return;
+          }
+          await contextManager.unsetContextEnv(contextName, key, reviewed.raw);
           showInfo(vscode.l10n.t('Removed {0} from context "{1}"', key, contextName));
         }
       }, 'Manage context env vars');
@@ -192,7 +235,10 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         }
 
         const valid = await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Validating "{0}"…', contextName) },
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: vscode.l10n.t('Validating "{0}"…', contextName),
+          },
           () => contextManager.validateContext(contextName),
         );
 
@@ -207,52 +253,60 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
 
   // DELETE CONTEXT
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.deleteContext', async (node?: ContextTreeItem) => {
-      await withErrorHandling(async () => {
-        let contextName: string | undefined;
+    vscode.commands.registerCommand(
+      'xcsh.deleteContext',
+      async (node?: ContextTreeItem | string, reviewedRaw?: string) => {
+        await withErrorHandling(async () => {
+          let contextName: string | undefined;
 
-        if (node) {
-          contextName = node.getContext().name;
-        } else {
-          // Prompt user to select context
-          const contexts = await contextManager.getContexts();
-          if (contexts.length === 0) {
-            showWarning(vscode.l10n.t('No contexts configured'));
-            return;
+          if (typeof node === 'string') {
+            contextName = node;
+          } else if (node) {
+            contextName = node.getContext().name;
+          } else {
+            // Prompt user to select context
+            const contexts = await contextManager.getContexts();
+            if (contexts.length === 0) {
+              showWarning(vscode.l10n.t('No contexts configured'));
+              return;
+            }
+
+            const selected = await vscode.window.showQuickPick(
+              contexts.map((c) => ({
+                label: contextSelector(c),
+                name: c.name,
+                description: c.apiUrl,
+              })),
+              { placeHolder: vscode.l10n.t('Select context to delete'), ignoreFocusOut: true },
+            );
+
+            if (!selected) {
+              return;
+            }
+
+            contextName = selected.name;
           }
 
-          const selected = await vscode.window.showQuickPick(
-            contexts.map((c) => ({
-              label: contextSelector(c),
-              name: c.name,
-              description: c.apiUrl,
-            })),
-            { placeHolder: vscode.l10n.t('Select context to delete'), ignoreFocusOut: true },
+          // Confirm deletion
+          const reviewed = contextManager.reviewContext(contextName);
+          if (reviewedRaw !== undefined && reviewed.raw !== reviewedRaw) {
+            throw new Error(vscode.l10n.t('The saved profile changed. Review deletion again.'));
+          }
+          const confirm = await vscode.window.showWarningMessage(
+            vscode.l10n.t('Delete context "{0}"? This cannot be undone.', contextName),
+            { modal: true },
+            vscode.l10n.t('Delete'),
           );
 
-          if (!selected) {
+          if (confirm !== vscode.l10n.t('Delete')) {
             return;
           }
 
-          contextName = selected.name;
-        }
-
-        // Confirm deletion
-        const reviewed = contextManager.reviewContext(contextName);
-        const confirm = await vscode.window.showWarningMessage(
-          vscode.l10n.t('Delete context "{0}"? This cannot be undone.', contextName),
-          { modal: true },
-          vscode.l10n.t('Delete'),
-        );
-
-        if (confirm !== vscode.l10n.t('Delete')) {
-          return;
-        }
-
-        await contextManager.deleteContext(contextName, reviewed.raw);
-        showInfo(vscode.l10n.t('Context "{0}" deleted', contextName));
-      }, 'Delete context');
-    }),
+          await contextManager.deleteContext(contextName, reviewed.raw);
+          showInfo(vscode.l10n.t('Context "{0}" deleted', contextName));
+        }, 'Delete context');
+      },
+    ),
   );
 
   // SET ACTIVE CONTEXT
@@ -266,36 +320,24 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         } else if (target) {
           contextName = target.getContext().name;
         } else {
-          // Prompt user to select context
-          const contexts = await contextManager.getContexts();
-          const activeName = await contextManager.getActiveContextName();
-
-          if (contexts.length === 0) {
-            showWarning(vscode.l10n.t('No contexts configured'));
-            return;
-          }
-
-          const selected = await vscode.window.showQuickPick(
-            contexts.map((c) => ({
-              label: contextSelector(c),
-              name: c.name,
-              description: c.name === activeName ? vscode.l10n.t('(active)') : '',
-              detail: c.apiUrl,
-            })),
-            { placeHolder: vscode.l10n.t('Select context to activate'), ignoreFocusOut: true },
-          );
-
-          if (!selected) {
-            return;
-          }
-
-          contextName = selected.name;
+          await new ContextPickerController(contextManager).run();
+          return;
         }
 
         if (await new ContextActivationController(contextManager).run(contextName)) {
           showInfo(vscode.l10n.t('Active context set to "{0}"', contextName));
         }
       }, 'Set active context');
+    }),
+    vscode.commands.registerCommand('xcsh.switchTenant', async () => {
+      await withErrorHandling(async () => {
+        const active = await contextManager.getActiveContext();
+        if (!active?.delegatedAccess && !active?.delegatedTenant) {
+          showWarning(vscode.l10n.t('The active profile does not provide delegated tenant access.'));
+          return;
+        }
+        await new ContextActivationController(contextManager).run(active.name, true);
+      }, 'Switch tenant');
     }),
   );
 
@@ -311,7 +353,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.manageScimCredential', async (node?: ContextTreeItem) => {
+    vscode.commands.registerCommand('xcsh.manageScimCredential', async (node?: ContextTreeItem | string) => {
       await withErrorHandling(async () => {
         const name = await selectContextName(contextManager, node, vscode.l10n.t('Select a saved profile for SCIM'));
         if (!name) {
@@ -324,7 +366,10 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             { label: vscode.l10n.t('Validate'), action: 'validate' as const },
             { label: vscode.l10n.t('Remove'), action: 'remove' as const },
           ],
-          { placeHolder: vscode.l10n.t('SCIM credential for {0}', contextSelector(profile)), ignoreFocusOut: true },
+          {
+            placeHolder: vscode.l10n.t('SCIM credential for {0}', contextSelector(profile)),
+            ignoreFocusOut: true,
+          },
         );
         if (!selected) {
           return;
@@ -383,7 +428,10 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             ...candidate,
             description: candidate.workspace ? vscode.l10n.t('Workspace') : vscode.l10n.t('Shared configuration'),
           })),
-          { placeHolder: vscode.l10n.t('Select a legacy context to migrate'), ignoreFocusOut: true },
+          {
+            placeHolder: vscode.l10n.t('Select a legacy context to migrate'),
+            ignoreFocusOut: true,
+          },
         );
         if (!picked) {
           return;

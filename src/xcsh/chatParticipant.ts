@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import { contextProfileScope, contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManagerInterface, XCSHContext } from '../config/contextTypes';
 import { AUTH_ENV_KEYS } from '../config/contextTypes';
@@ -75,6 +76,43 @@ export function formatContextResponse(ctx: XCSHContext | null): string {
   return lines.join('\n\n');
 }
 
+export function formatContextList(contexts: XCSHContext[], active: XCSHContext | null): string {
+  if (!contexts.length) {
+    return vscode.l10n.t('No saved profiles. Open the profile picker to create one.');
+  }
+  return contexts
+    .map((profile) => {
+      const selected = profile.name === active?.name ? ` ${vscode.l10n.t('(active)')}` : '';
+      return `- ${contextSelector(profile)}${selected} · ${profile.apiUrl}`;
+    })
+    .join('\n');
+}
+
+export function formatContextShow(profile: XCSHContext | null): string {
+  if (!profile) {
+    return vscode.l10n.t('Profile not found. Open the profile picker to review saved profiles.');
+  }
+  return [
+    `**${vscode.l10n.t('Selector')}:** ${contextSelector(profile)}`,
+    `**${vscode.l10n.t('Profile ID')}:** ${profile.name}`,
+    `**${vscode.l10n.t('Operating tenant')}:** ${contextProfileScope(profile)}`,
+    `**${vscode.l10n.t('Endpoint')}:** ${profile.apiUrl}`,
+    `**${vscode.l10n.t('Namespace name')}:** ${profile.defaultNamespace}`,
+    `**${vscode.l10n.t('API credentials')}:** ${vscode.l10n.t('Configured')}`,
+  ].join('\n\n');
+}
+
+export function findContextProfile(profiles: XCSHContext[], selector: string): XCSHContext | null {
+  const matches = profiles.filter(
+    (profile) =>
+      profile.name === selector ||
+      profile.apiUrl === selector ||
+      contextProfileScope(profile) === selector ||
+      contextSelector(profile) === selector,
+  );
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}
+
 interface ChatFollowup {
   prompt: string;
   label: string;
@@ -84,23 +122,47 @@ export function buildFollowups(command: string | undefined): ChatFollowup[] {
   switch (command) {
     case 'status':
       return [
-        { prompt: vscode.l10n.t('Show active context details'), label: vscode.l10n.t('View Context') },
-        { prompt: vscode.l10n.t('List resources in current namespace'), label: vscode.l10n.t('List Resources') },
+        {
+          prompt: vscode.l10n.t('Show active context details'),
+          label: vscode.l10n.t('View Context'),
+        },
+        {
+          prompt: vscode.l10n.t('List resources in current namespace'),
+          label: vscode.l10n.t('List Resources'),
+        },
       ];
     case 'context':
       return [
-        { prompt: vscode.l10n.t('List resources in current namespace'), label: vscode.l10n.t('List Resources') },
-        { prompt: vscode.l10n.t('Show integration health status'), label: vscode.l10n.t('Check Status') },
+        {
+          prompt: vscode.l10n.t('List resources in current namespace'),
+          label: vscode.l10n.t('List Resources'),
+        },
+        {
+          prompt: vscode.l10n.t('Show integration health status'),
+          label: vscode.l10n.t('Check Status'),
+        },
       ];
     case 'resources':
       return [
-        { prompt: vscode.l10n.t('Show details for a specific resource'), label: vscode.l10n.t('Resource Details') },
-        { prompt: vscode.l10n.t('Check the health of my sites'), label: vscode.l10n.t('Check Site Health') },
+        {
+          prompt: vscode.l10n.t('Show details for a specific resource'),
+          label: vscode.l10n.t('Resource Details'),
+        },
+        {
+          prompt: vscode.l10n.t('Check the health of my sites'),
+          label: vscode.l10n.t('Check Site Health'),
+        },
       ];
     default:
       return [
-        { prompt: vscode.l10n.t('Show integration health status'), label: vscode.l10n.t('Check Status') },
-        { prompt: vscode.l10n.t('List resources in current namespace'), label: vscode.l10n.t('List Resources') },
+        {
+          prompt: vscode.l10n.t('Show integration health status'),
+          label: vscode.l10n.t('Check Status'),
+        },
+        {
+          prompt: vscode.l10n.t('List resources in current namespace'),
+          label: vscode.l10n.t('List Resources'),
+        },
       ];
   }
 }
@@ -128,7 +190,11 @@ export function registerChatParticipant(
     { pattern: /list\s*resources/i, command: 'resources' },
   ];
 
-  const runSlashCommand = async (command: string, stream: vscode.ChatResponseStream): Promise<vscode.ChatResult> => {
+  const runSlashCommand = async (
+    command: string,
+    stream: vscode.ChatResponseStream,
+    prompt = '',
+  ): Promise<vscode.ChatResult> => {
     if (command === 'status') {
       try {
         const integrations = await rpcBridge.getIntegrations();
@@ -142,7 +208,23 @@ export function registerChatParticipant(
     if (command === 'context') {
       try {
         const activeCtx = await contextManager.getActiveContext();
-        stream.markdown(formatContextResponse(activeCtx));
+        const [subcommand, ...selectorParts] = prompt.trim().split(/\s+/);
+        if (!prompt.trim()) {
+          await vscode.commands.executeCommand('xcsh.openContextPicker');
+          stream.markdown(vscode.l10n.t('Opened the native profile picker.'));
+        } else if (subcommand?.toLowerCase() === 'list') {
+          stream.markdown(formatContextList(await contextManager.getContexts(), activeCtx));
+        } else if (subcommand?.toLowerCase() === 'show') {
+          const selector = selectorParts.join(' ');
+          const profiles = await contextManager.getContexts();
+          const profile = selector ? findContextProfile(profiles, selector) : activeCtx;
+          stream.markdown(formatContextShow(profile));
+        } else if (/context\s*details/i.test(prompt)) {
+          stream.markdown(formatContextResponse(activeCtx));
+        } else {
+          await vscode.commands.executeCommand('xcsh.openContextPicker');
+          stream.markdown(vscode.l10n.t('Profile changes use the native profile picker.'));
+        }
       } catch {
         stream.markdown(vscode.l10n.t('Unable to fetch context. Is xcsh running?'));
       }
@@ -185,10 +267,10 @@ export function registerChatParticipant(
       if (prompt) {
         const matched = FOLLOWUP_PATTERNS.find((fp) => fp.pattern.test(prompt));
         if (matched) {
-          return runSlashCommand(matched.command, stream);
+          return runSlashCommand(matched.command, stream, prompt);
         }
       }
-      return runSlashCommand(request.command, stream);
+      return runSlashCommand(request.command, stream, prompt);
     }
 
     // Gather file context from active editor

@@ -1,16 +1,11 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import {
-  contextSelector,
-  normalizeXcshApiUrlInput,
-  normalizeXcshCredentialInput,
-  savedContextOrigin,
-  XCSH_API_TOKEN,
-} from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
 import type { ContextTreeItem } from '../tree/contextProvider';
 import { showInfo } from '../utils/errors';
+import { collectProfileDraft, type ProfileDraft, retryDraftAfterFailure } from './contextAddWizard';
 
 export type ContextEditTarget = ContextTreeItem | string | undefined;
 
@@ -35,45 +30,34 @@ export class ContextEditController {
       return false;
     }
     const { context, raw } = this.manager.reviewContext(name);
-    const url = await vscode.window.showInputBox({
-      prompt: vscode.l10n.t('Operating tenant HTTPS URL'),
-      value: context.apiUrl,
-      ignoreFocusOut: true,
-      validateInput: (value) => {
-        const normalized = normalizeXcshApiUrlInput(value);
-        return normalized && savedContextOrigin(normalized) ? undefined : vscode.l10n.t('Enter an HTTPS tenant URL.');
-      },
-    });
-    const normalized = url && normalizeXcshApiUrlInput(url);
-    const apiUrl = normalized && savedContextOrigin(normalized);
-    if (!apiUrl) {
-      return false;
-    }
-    const rawToken = await vscode.window.showInputBox({
-      prompt:
-        apiUrl === context.apiUrl
-          ? vscode.l10n.t('API token. Leave empty to keep the current token.')
-          : vscode.l10n.t('New API token for the new tenant URL'),
-      password: true,
-      ignoreFocusOut: true,
-      validateInput: (value) =>
-        (!value && apiUrl === context.apiUrl) || normalizeXcshCredentialInput(value, XCSH_API_TOKEN)
-          ? undefined
-          : vscode.l10n.t('Enter an API token.'),
-    });
-    if (rawToken === undefined) {
-      return false;
-    }
-    const apiToken = rawToken ? normalizeXcshCredentialInput(rawToken, XCSH_API_TOKEN) : context.apiToken;
-    if (!apiToken) {
-      return false;
-    }
     const profileId = name;
-    await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t('Saving the connection…') },
-      () => this.manager.updateContext(profileId, { apiUrl, apiToken }, raw),
-    );
-    showInfo(vscode.l10n.t('Saved {0}', contextSelector({ name, apiUrl })));
-    return true;
+    let initial: ProfileDraft = { apiUrl: context.apiUrl, apiToken: context.apiToken };
+    while (true) {
+      const draft = await collectProfileDraft(initial);
+      if (!draft) {
+        return false;
+      }
+      initial = draft;
+      try {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: vscode.l10n.t('Verifying and saving the connection…'),
+            cancellable: true,
+          },
+          (_progress, cancellation) => {
+            const controller = new AbortController();
+            cancellation.onCancellationRequested(() => controller.abort());
+            return this.manager.updateContext(profileId, draft, raw, controller.signal);
+          },
+        );
+        showInfo(vscode.l10n.t('Saved {0}', contextSelector({ name, apiUrl: draft.apiUrl })));
+        return true;
+      } catch (error) {
+        if (!(await retryDraftAfterFailure(error instanceof Error ? error.message : vscode.l10n.t('Save failed.')))) {
+          return false;
+        }
+      }
+    }
   }
 }
