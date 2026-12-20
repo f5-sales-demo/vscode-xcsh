@@ -71,7 +71,7 @@ export class ContextTreeItem implements XCSHTreeItem {
     item.id = this.context.name;
     item.iconPath = new vscode.ThemeIcon(this.getIcon());
     item.tooltip = this.buildTooltip();
-    item.description = this.context.delegatedTenant?.routeName ?? this.context.apiUrl;
+    item.description = this.context.delegatedTenant?.routeName;
 
     // Click to activate context (only if not already active)
     if (!this.isActive) {
