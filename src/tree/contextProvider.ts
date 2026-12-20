@@ -7,6 +7,7 @@ import type { TokenHealth, XCSHContext } from '../config/contextTypes';
 import type { XCSHTreeItem } from './treeTypes';
 
 export class ContextProvider implements vscode.TreeDataProvider<ContextTreeItem> {
+  private scopePrototype = false;
   private readonly changed = new vscode.EventEmitter<ContextTreeItem | undefined>();
   readonly onDidChangeTreeData = this.changed.event;
 
@@ -42,8 +43,14 @@ export class ContextProvider implements vscode.TreeDataProvider<ContextTreeItem>
           selected,
           this.manager.getTokenHealth(context),
           needsId ? `${scope} · ${idPrefix}` : scope,
+          this.scopePrototype,
         );
       });
+  }
+
+  setScopePrototype(enabled: boolean): void {
+    this.scopePrototype = enabled;
+    this.refresh();
   }
 
   refresh(): void {
@@ -60,6 +67,7 @@ export class ContextTreeItem implements XCSHTreeItem {
     private readonly isActive: boolean,
     private readonly health: TokenHealth,
     private readonly label = context.name,
+    private readonly scopePrototype = false,
   ) {}
 
   getTreeItem(): vscode.TreeItem {
@@ -71,10 +79,15 @@ export class ContextTreeItem implements XCSHTreeItem {
     item.id = this.context.name;
     item.iconPath = new vscode.ThemeIcon(this.getIcon());
     item.tooltip = this.buildTooltip();
-    item.description = this.context.delegatedTenant?.routeName;
+    item.description = this.scopePrototype ? undefined : this.context.delegatedTenant?.routeName;
 
-    // Click to activate context (only if not already active)
-    if (!this.isActive) {
+    if (this.scopePrototype) {
+      item.command = {
+        command: 'xcsh.applyContextPrototype',
+        title: vscode.l10n.t('Apply Context'),
+        arguments: [this],
+      };
+    } else if (!this.isActive) {
       item.command = {
         command: 'xcsh.setActiveContext',
         title: 'Set as Active Context',
@@ -114,6 +127,9 @@ export class ContextTreeItem implements XCSHTreeItem {
       `${vscode.l10n.t('URL')}: ${this.context.apiUrl}`,
       `${vscode.l10n.t('Token')}: ${vscode.l10n.t('Configured')}`,
       `${vscode.l10n.t('Namespace name')}: ${this.context.defaultNamespace}`,
+      ...(this.scopePrototype && this.context.delegatedTenant
+        ? [vscode.l10n.t('Managed tenant {0}', this.context.delegatedTenant.routeName)]
+        : []),
     ];
 
     const env = this.context.env;

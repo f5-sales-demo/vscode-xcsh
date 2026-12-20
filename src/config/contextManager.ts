@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,6 +9,7 @@ import {
   type ContextHandoff,
   DuplicateContextError,
   delegatedApiBase,
+  discoverManagedTenants,
   type ExportBundle,
   findManagedTenantById,
   type ImportResult,
@@ -56,6 +58,32 @@ export interface VerifiedScopeHistoryEntry {
   selection: SavedSelection;
   routeName?: string;
   verifiedAt: string;
+  profileRevision?: string;
+}
+
+function profileRevision(raw: string): string {
+  return createHash('sha256').update(raw).digest('hex');
+}
+
+export type ScopeSource =
+  | { readonly kind: 'saved'; readonly profileId: string; readonly raw: string }
+  | { readonly kind: 'draft'; readonly context: XCSHContext };
+
+export interface ScopeTenant {
+  readonly tenant: TenantSelection;
+  readonly routeName?: string;
+}
+
+export interface PreparedScope {
+  readonly selection: SavedSelection;
+  readonly routeName?: string;
+  readonly apply: (signal: AbortSignal) => Promise<boolean>;
+}
+
+export class MissingScopeNamespaceError extends ContextError {
+  constructor(readonly namespace: string) {
+    super(vscode.l10n.t('Namespace {0} was not found. Choose an existing namespace.', namespace));
+  }
 }
 export interface LegacyContextChoice {
   readonly label: string;
@@ -282,8 +310,16 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
           const selection = parseSavedSelection(candidate.selection);
           const verifiedAt = candidate.verifiedAt;
           const routeName = candidate.routeName;
+          const revision = candidate.profileRevision;
           return typeof verifiedAt === 'string' && (routeName === undefined || typeof routeName === 'string')
-            ? [{ selection, routeName, verifiedAt }]
+            ? [
+                {
+                  selection,
+                  routeName,
+                  verifiedAt,
+                  ...(typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision) && { profileRevision: revision }),
+                },
+              ]
             : [];
         } catch {
           return [];
@@ -327,6 +363,136 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   reviewContext(name: string) {
     return this.store.reviewTarget({ name });
+  }
+
+  async beginScopeReview(signal: AbortSignal): Promise<number> {
+    await this.restore;
+    signal.throwIfAborted();
+    return this.generation;
+  }
+
+  isCurrentScopeHistory(entry: VerifiedScopeHistoryEntry, raw: string): boolean {
+    return entry.profileRevision === profileRevision(raw);
+  }
+
+  private reviewScopeSource(source: ScopeSource, generation: number, signal: AbortSignal) {
+    this.assertGeneration(generation, signal);
+    if (source.kind === 'draft') {
+      return { context: source.context, raw: '' };
+    }
+    const reviewed = this.reviewContext(source.profileId);
+    if (reviewed.raw !== source.raw) {
+      throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+    }
+    return reviewed;
+  }
+
+  private bindScopeSource(
+    source: ScopeSource,
+    target: ScopeTenant,
+    namespace: string,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<ActiveProfile> {
+    const { context, raw } = this.reviewScopeSource(source, generation, signal);
+    const selection: SavedSelection = {
+      profileId: context.name,
+      origin: context.apiUrl,
+      tenant: target.tenant,
+      namespace,
+    };
+    return this.bindScope(context, raw, selection, generation, target.routeName, signal, () => {
+      if (source.kind === 'saved' && this.reviewContext(source.profileId).raw !== raw) {
+        throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+      }
+    });
+  }
+
+  async discoverScopeTenants(
+    source: ScopeSource,
+    generation: number,
+    query: string,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const { context } = this.reviewScopeSource(source, generation, signal);
+    const page = await discoverManagedTenants(context.apiUrl, context.apiToken, query, cursor, signal);
+    this.reviewScopeSource(source, generation, signal);
+    return page;
+  }
+
+  async readProspectiveNamespaces(source: ScopeSource, target: ScopeTenant, generation: number, signal: AbortSignal) {
+    const profile = await this.bindScopeSource(source, target, 'default', generation, signal);
+    const assertCurrent = () => this.assertProfile(profile, generation, signal);
+    return this.namespaceClient(profile.context, assertCurrent).readNamespaceInventory(
+      AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    );
+  }
+
+  async prepareExactScope(
+    source: ScopeSource,
+    target: ScopeTenant,
+    namespace: string,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<PreparedScope> {
+    const profile = await this.verifyExactScope(source, target, namespace, generation, signal);
+    const routeName = profile.context.delegatedTenant?.routeName;
+    return {
+      selection: profile.selection,
+      routeName,
+      apply: (applySignal) => {
+        if (source.kind !== 'saved') {
+          throw new ContextError(vscode.l10n.t('Save the profile before applying its scope.'));
+        }
+        return this.applyExactScope(
+          source,
+          { tenant: profile.selection.tenant, routeName },
+          namespace,
+          generation,
+          applySignal,
+        );
+      },
+    };
+  }
+
+  private async verifyExactScope(
+    source: ScopeSource,
+    target: ScopeTenant,
+    namespace: string,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<ActiveProfile> {
+    const profile = await this.bindScopeSource(source, target, namespace, generation, signal);
+    const assertCurrent = () => this.assertProfile(profile, generation, signal);
+    await this.verifyNamespace(profile.context, namespace, assertCurrent, signal);
+    assertCurrent();
+    return profile;
+  }
+
+  /** Use after approving an exact destination already displayed in the picker. */
+  async applyExactScope(
+    source: Extract<ScopeSource, { kind: 'saved' }>,
+    target: ScopeTenant,
+    namespace: string,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (target.tenant.kind === 'managed' && !target.routeName) {
+      throw new ContextError(vscode.l10n.t('Select the managed tenant route again.'));
+    }
+    const exact = await this.verifyExactScope(source, target, namespace, generation, signal);
+    this.assertProfile(exact, generation, signal);
+    const active = this.checkActive();
+    if (
+      active?.raw === exact.raw &&
+      active.context.delegatedTenant?.routeName === exact.context.delegatedTenant?.routeName &&
+      isDeepStrictEqual(active.selection, exact.selection)
+    ) {
+      return false;
+    }
+    await this.commitSelection(exact.selection, exact, generation, signal, true);
+    return true;
   }
 
   async setActiveContext(
@@ -383,6 +549,22 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (context.apiUrl !== selection.origin || (expectedRevision !== undefined && raw !== expectedRevision)) {
       throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
     }
+    return this.bindScope(context, raw, selection, generation, expectedRoute, signal, () => {
+      if (this.store.reviewTarget(target).raw !== raw) {
+        throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+      }
+    });
+  }
+
+  private async bindScope(
+    context: XCSHContext,
+    raw: string,
+    selection: SavedSelection,
+    generation: number,
+    expectedRoute: string | undefined,
+    signal: AbortSignal | undefined,
+    assertCurrent: () => void,
+  ): Promise<ActiveProfile> {
     const delegatedTenant =
       selection.tenant.kind === 'managed' && context.delegatedAccess
         ? await findManagedTenantById(context.apiUrl, context.apiToken, selection.tenant.tenantId, signal)
@@ -399,11 +581,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       context: { ...context, delegatedTenant, defaultNamespace: selection.namespace },
       raw,
       selection,
-      assertCurrent: () => {
-        if (this.store.reviewTarget(target).raw !== raw) {
-          throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
-        }
-      },
+      assertCurrent,
     };
     this.assertProfile(profile, generation, signal);
     return profile;
@@ -471,7 +649,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
         return 'default';
       }
     }
-    throw new ContextError(vscode.l10n.t('Namespace {0} was not found. Choose an existing namespace.', namespace));
+    throw new MissingScopeNamespaceError(namespace);
   }
 
   private async commitSelection(
@@ -479,6 +657,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     verified: VerifiedProfile,
     generation: number,
     signal?: AbortSignal,
+    advanceGeneration = false,
   ): Promise<void> {
     const key = this.key();
     const historyKey = this.historyKey();
@@ -489,7 +668,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       assertCurrent();
       const prior = this.state?.get<unknown>(key);
       const priorHistory = this.state?.get<unknown>(historyKey);
-      const history = this.nextHistory(selection, verified.context.delegatedTenant?.routeName);
+      const history = this.nextHistory(selection, verified.raw, verified.context.delegatedTenant?.routeName);
       try {
         await this.state?.update(key, selection);
         assertCurrent();
@@ -510,6 +689,9 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       this.inherited = undefined;
       this.pendingNamespace = undefined;
       this.selectionRequired = true;
+      if (advanceGeneration) {
+        this.generation++;
+      }
       this.scopeRevision++;
       this.changed.fire();
     });
@@ -517,11 +699,12 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     await operation;
   }
 
-  private nextHistory(selection: SavedSelection, routeName?: string): VerifiedScopeHistoryEntry[] {
+  private nextHistory(selection: SavedSelection, raw: string, routeName?: string): VerifiedScopeHistoryEntry[] {
     const entry: VerifiedScopeHistoryEntry = {
       selection,
       routeName,
       verifiedAt: new Date().toISOString(),
+      profileRevision: profileRevision(raw),
     };
     const scope = (value: VerifiedScopeHistoryEntry) =>
       JSON.stringify([value.selection.profileId, value.selection.tenant]);
@@ -531,7 +714,16 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     );
   }
 
-  async addContext(context: XCSHContext, signal?: AbortSignal): Promise<string> {
+  addContext(context: XCSHContext, signal?: AbortSignal): Promise<string> {
+    return this.saveNewProfile(context, () => signal?.throwIfAborted(), signal);
+  }
+
+  saveScopeDraft(context: XCSHContext, generation: number, signal: AbortSignal): Promise<string> {
+    return this.saveNewProfile(context, () => this.assertGeneration(generation, signal), signal);
+  }
+
+  private async saveNewProfile(context: XCSHContext, assertCurrent: () => void, signal?: AbortSignal): Promise<string> {
+    assertCurrent();
     const { apiUrl, apiToken } = context;
     const duplicates = this.store.checkConnectionCredentials(apiUrl, apiToken);
     if (duplicates.length) {
@@ -543,6 +735,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (validation.status !== 'connected') {
       throw new ContextError(vscode.l10n.t('The API could not verify the supplied credentials.'));
     }
+    assertCurrent();
     const name = newContextId();
     await this.store.saveTarget(
       { name },

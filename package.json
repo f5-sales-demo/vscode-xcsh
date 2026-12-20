@@ -157,6 +157,27 @@
             "%config.xcsh.panelMode.terminal%"
           ],
           "description": "%config.xcsh.panelMode.description%"
+        },
+        "xcsh.contextPrototype.surface": {
+          "type": "string",
+          "scope": "window",
+          "enum": [
+            "released",
+            "quickInput",
+            "editor"
+          ],
+          "default": "released",
+          "description": "Choose the Contexts interaction for this window. Released uses the normal Profiles picker."
+        },
+        "xcsh.contextPrototype.review": {
+          "type": "string",
+          "scope": "window",
+          "enum": [
+            "always",
+            "exactRecent"
+          ],
+          "default": "always",
+          "description": "Choose whether Apply Context always shows a review or directly applies an unchanged exact recent scope."
         }
       }
     },
@@ -228,7 +249,13 @@
     "viewsWelcome": [
       {
         "view": "xcsh.profiles",
-        "contents": "%viewsWelcome.profiles%"
+        "contents": "%viewsWelcome.profiles%",
+        "when": "!xcsh.contextPrototype"
+      },
+      {
+        "view": "xcsh.profiles",
+        "when": "xcsh.contextPrototype",
+        "contents": "[Create Profile](command:xcsh.createProfilePrototype)"
       }
     ],
     "commands": [
@@ -237,6 +264,18 @@
         "title": "%command.addContext.title%",
         "category": "xcsh",
         "icon": "$(add)"
+      },
+      {
+        "command": "xcsh.createProfilePrototype",
+        "title": "Create Profile",
+        "category": "xcsh",
+        "icon": "$(add)"
+      },
+      {
+        "command": "xcsh.applyContextPrototype",
+        "title": "Apply Context",
+        "category": "xcsh",
+        "icon": "$(target)"
       },
       {
         "command": "xcsh.openContextPicker",
@@ -616,7 +655,7 @@
         },
         {
           "command": "xcsh.openContextPicker",
-          "when": "view == xcsh.profiles",
+          "when": "view == xcsh.profiles && !xcsh.contextPrototype",
           "group": "navigation"
         },
         {
@@ -643,12 +682,27 @@
           "command": "xcsh.createNamespace",
           "when": "view == xcsh.explorer && xcsh.hasActiveContext",
           "group": "navigation@3"
+        },
+        {
+          "command": "xcsh.createProfilePrototype",
+          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "group": "navigation@0"
+        },
+        {
+          "command": "xcsh.applyContextPrototype",
+          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
         {
           "command": "xcsh.setActiveContext",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles && viewItem == context && !xcsh.contextPrototype",
+          "group": "inline"
+        },
+        {
+          "command": "xcsh.applyContextPrototype",
+          "when": "view == xcsh.profiles && viewItem == context && xcsh.contextPrototype",
           "group": "inline"
         },
         {
@@ -852,6 +906,22 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "xcsh.createProfilePrototype",
+          "when": "xcsh.contextPrototype"
+        },
+        {
+          "command": "xcsh.applyContextPrototype",
+          "when": "xcsh.contextPrototype"
+        },
+        {
+          "command": "xcsh.addContext",
+          "when": "!xcsh.contextPrototype"
+        },
+        {
+          "command": "xcsh.openContextPicker",
+          "when": "!xcsh.contextPrototype"
+        },
         {
           "command": "xcsh.setActiveContext",
           "when": "false"

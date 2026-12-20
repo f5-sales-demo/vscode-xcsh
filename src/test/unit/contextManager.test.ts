@@ -124,6 +124,85 @@ describe('verified editor contexts', () => {
     expect(await differentWindow.getActiveContext()).toBeNull();
   });
 
+  it('previews and applies the exact namespace once while preserving a same-scope handoff', async () => {
+    const value = manager();
+    const profileId = (await store.createContext(profile)).name;
+    const { raw } = value.reviewContext(profileId);
+    const source = { kind: 'saved' as const, profileId, raw };
+    const target = { tenant: { kind: 'operating' as const } };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(source, target, 'app', generation, signal);
+    expect(await value.getActiveContext()).toBeNull();
+    expect(state.update).not.toHaveBeenCalled();
+
+    expect(await prepared.apply(signal)).toBe(true);
+    const handoff = await value.getHandoff();
+    const [history] = value.getVerifiedScopeHistory();
+    expect(handoff.selection).toMatchObject({ profileId, namespace: 'app' });
+    expect(history && value.isCurrentScopeHistory(history, raw)).toBe(true);
+    expect(history && value.isCurrentScopeHistory(history, 'different revision')).toBe(false);
+    expect(state.update.mock.calls.filter(([key]) => key.startsWith('xcsh.verifiedContext.v1'))).toHaveLength(1);
+    const active = await value.getActiveContext();
+    const nextGeneration = await value.beginScopeReview(signal);
+    expect(await value.applyExactScope(source, target, 'app', nextGeneration, signal)).toBe(false);
+    expect(await value.getHandoff()).toEqual(handoff);
+    expect(await value.getActiveContext()).toBe(active);
+    expect(state.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires a new approval when the reviewed namespace disappears or workspace changes', async () => {
+    const value = manager();
+    const profileId = (await store.createContext(profile)).name;
+    const source = { kind: 'saved' as const, profileId, raw: value.reviewContext(profileId).raw };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(
+      source,
+      { tenant: { kind: 'operating' } },
+      'app',
+      generation,
+      signal,
+    );
+
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await expect(prepared.apply(signal)).rejects.toThrow('Namespace app was not found');
+    expect(namespaceRead.mock.calls.map(([name]) => name)).toEqual(['app', 'app']);
+    await expect(prepared.apply(AbortSignal.abort())).rejects.toThrow();
+    value.initFileWatcher(path.join(root, 'other'));
+    await expect(prepared.apply(signal)).rejects.toThrow('Workspace selection changed');
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects an exact approval after route reassignment or profile revision change', async () => {
+    const value = manager();
+    const profileId = (await store.createContext({ ...profile, delegatedAccess: true })).name;
+    const source = { kind: 'saved' as const, profileId, raw: value.reviewContext(profileId).raw };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    let route = 'managed-example';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          access_config: [{ name: 'tenant-1', link: { name: route } }],
+        }),
+      ),
+    );
+    const prepared = await value.prepareExactScope(
+      source,
+      { tenant: { kind: 'managed', tenantId: 'tenant-1' }, routeName: route },
+      'app',
+      generation,
+      signal,
+    );
+    route = 'different-example';
+    await expect(prepared.apply(signal)).rejects.toThrow('The managed tenant route changed');
+    route = 'managed-example';
+    await value.updateContext(profileId, { env: { FIXTURE: 'changed' } });
+    await expect(prepared.apply(signal)).rejects.toThrow('The saved profile changed');
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
   it('rejects a namespace deleted after it was shown in the picker', async () => {
     const value = manager();
     const saved = await store.createContext(profile);
