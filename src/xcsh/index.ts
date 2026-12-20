@@ -4,7 +4,12 @@ import * as vscode from 'vscode';
 import type { ContextManagerInterface } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
 import { registerChatParticipant } from './chatParticipant';
-import { contextLaunchEnvironment, offerContextHandoffUpgrade, supportsContextHandoff } from './contextHandoff';
+import {
+  contextLaunchEnvironment,
+  offerContextHandoffUpgrade,
+  supportsContextHandoff,
+  verifiedLaunchHandoff,
+} from './contextHandoff';
 import { HerdrBinding } from './herdrBinding';
 import { HOST_TOOL_DEFINITIONS, handleHostToolCall } from './hostTools';
 import { registerKiroChatCommands } from './kiroNativeChat';
@@ -110,7 +115,11 @@ export async function activateXcsh(
       return undefined;
     }
     warned = false;
-    const handoff = await contextManager.getHandoff?.();
+    const launch = await verifiedLaunchHandoff(contextManager);
+    if (!launch) {
+      return undefined;
+    }
+    const { handoff } = launch;
     runningScope = JSON.stringify([getWorkspaceCwd(), handoff]);
     return contextLaunchEnvironment(handoff);
   });

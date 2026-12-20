@@ -243,7 +243,12 @@ describe('registerFileOperationCommands', () => {
       const handler = getRegisteredCommand('xcsh.fileApply');
       await handler(undefined);
 
-      expect(mockResourceService.applyManifest).toHaveBeenCalledWith('test-ctx', validManifestContent);
+      expect(mockResourceService.applyManifest).toHaveBeenCalledWith(
+        'test-ctx',
+        validManifestContent,
+        undefined,
+        expect.any(Function),
+      );
       expect(mockShowInformationMessage).toHaveBeenCalledWith(expect.stringContaining('created'));
       expect((mockExplorer as unknown as Record<string, jest.Mock>).refresh).toHaveBeenCalled();
     });
@@ -316,6 +321,10 @@ describe('registerFileOperationCommands', () => {
 
     it('does not delete when user cancels', async () => {
       mockShowWarningMessage.mockResolvedValue(undefined); // user cancels
+      mockResourceService.deleteFromManifest.mockImplementation(async (_name, _content, _namespace, approve) => {
+        expect(await approve('delete', 'default')).toBe(false);
+        return { status: 'cancelled' };
+      });
 
       (vscode.window as Record<string, unknown>).activeTextEditor = {
         document: {
@@ -327,7 +336,8 @@ describe('registerFileOperationCommands', () => {
       const handler = getRegisteredCommand('xcsh.fileDelete');
       await handler(undefined);
 
-      expect(mockResourceService.deleteFromManifest).not.toHaveBeenCalled();
+      expect(mockShowWarningMessage).toHaveBeenCalled();
+      expect(mockShowInformationMessage).not.toHaveBeenCalled();
     });
   });
 });

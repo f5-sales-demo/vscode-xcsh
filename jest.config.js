@@ -21,6 +21,8 @@ const sharedModuleNameMapper = {
   // doesn't honor that subpath, so map it straight to the source file (and the
   // transformIgnorePatterns exception below lets SWC compile it).
   '^@f5-sales-demo/pi-utils/(.*)$': '<rootDir>/node_modules/@f5-sales-demo/pi-utils/src/$1.ts',
+  '^@f5-sales-demo/pi-resource-management/immutable-selection$':
+    '<rootDir>/node_modules/@f5-sales-demo/pi-resource-management/src/immutable-selection.ts',
 };
 
 const liveMode = process.env.XCSH_LIVE_TESTS;
@@ -77,7 +79,9 @@ module.exports = {
       moduleNameMapper: sharedModuleNameMapper,
       transform: sharedTransform,
       // Transform pi-utils' shared TypeScript source (ignored node_modules otherwise).
-      transformIgnorePatterns: ['/node_modules/(?!@f5-sales-demo/pi-utils/)'],
+      transformIgnorePatterns: [
+        '/node_modules/(?!@f5-sales-demo/(?:pi-utils/|pi-resource-management/src/immutable-selection\\.ts))',
+      ],
     },
     {
       displayName: 'webview',

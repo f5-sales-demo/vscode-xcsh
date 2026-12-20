@@ -3,6 +3,7 @@
 import { type DelegatedTenant, discoverManagedTenants } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
+import { pickNamespace } from './namespacePicker';
 
 export class ContextActivationController {
   constructor(private readonly manager: ContextManager) {}
@@ -29,7 +30,7 @@ export class ContextActivationController {
       },
     );
     if (changed && offerNamespace) {
-      await this.offerNamespace();
+      await pickNamespace(this.manager, true);
     }
     return true;
   }
@@ -108,49 +109,6 @@ export class ContextActivationController {
           break;
         default:
           return undefined;
-      }
-    }
-  }
-
-  private async offerNamespace(): Promise<void> {
-    while (true) {
-      const active = await this.manager.getActiveContext();
-      if (!active) {
-        return;
-      }
-      try {
-        const client = await this.manager.getClient(active.name);
-        const namespaces = (await client.listNamespaces()).map((namespace) => namespace.name);
-        const choices = [
-          ...namespaces.map((name) => ({
-            label: name,
-            description: name === active.defaultNamespace ? vscode.l10n.t('active') : undefined,
-            action: 'select' as const,
-          })),
-          { label: vscode.l10n.t('$(add) Create namespace'), action: 'create' as const },
-        ];
-        const picked = await vscode.window.showQuickPick(choices, {
-          placeHolder: vscode.l10n.t('Select a namespace for this scope'),
-          ignoreFocusOut: true,
-        });
-        if (!picked) {
-          return;
-        }
-        if (picked.action === 'create') {
-          await vscode.commands.executeCommand('xcsh.createNamespace');
-        } else if (picked.label !== active.defaultNamespace) {
-          await this.manager.setContextNamespace(active.name, picked.label, active);
-        }
-        return;
-      } catch {
-        const retry = vscode.l10n.t('Retry namespace inventory');
-        const picked = await vscode.window.showWarningMessage(
-          vscode.l10n.t('Namespace inventory is unavailable. The current namespace was kept.'),
-          retry,
-        );
-        if (picked !== retry) {
-          return;
-        }
       }
     }
   }

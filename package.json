@@ -1131,7 +1131,7 @@
     "dev:editor": "node scripts/launch-editor.mjs"
   },
   "dependencies": {
-    "@f5-sales-demo/pi-resource-management": "^23.9.5",
+    "@f5-sales-demo/pi-resource-management": "26.23.3",
     "@f5-sales-demo/pi-utils": "^23.9.5",
     "@f5-sales-demo/xcsh-f5-core": "26.23.1",
     "dompurify": "3.5.1",

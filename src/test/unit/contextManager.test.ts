@@ -5,9 +5,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ProfileStore, SCIM_VALIDATION_PATH } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { XCSHClient } from '../../api/client';
 import { ContextManager } from '../../config/contextManager';
 import { getLocalContextsDir } from '../../config/contextPaths';
 import { activeContextLocator } from '../../config/contextTypes';
+import { XCSHApiError } from '../../utils/errors';
 
 const origin = 'https://synthetic.example.test';
 const profile = {
@@ -51,6 +53,7 @@ describe('verified editor contexts', () => {
   let secrets: ReturnType<typeof secretStorage>;
   let managers: ContextManager[];
   let fetchMock: jest.SpiedFunction<typeof fetch>;
+  let namespaceRead: jest.SpiedFunction<XCSHClient['readNamespace']>;
 
   const manager = (workspace = root, workspaceState = state) => {
     const value = new ContextManager(secrets, workspaceState);
@@ -66,6 +69,9 @@ describe('verified editor contexts', () => {
     state = memoryState();
     secrets = secretStorage();
     managers = [];
+    namespaceRead = jest
+      .spyOn(XCSHClient.prototype, 'readNamespace')
+      .mockImplementation((name) => Promise.resolve({ metadata: { name }, spec: {}, description: '' }));
     fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const pathname = new URL(String(input)).pathname;
       if (pathname.endsWith('/managed_tenants_by_user')) {
@@ -80,6 +86,7 @@ describe('verified editor contexts', () => {
       value.dispose();
     }
     fetchMock.mockRestore();
+    namespaceRead.mockRestore();
     process.env = originalEnv;
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -117,6 +124,86 @@ describe('verified editor contexts', () => {
     expect(await differentWindow.getActiveContext()).toBeNull();
   });
 
+  it('rejects a namespace deleted after it was shown in the picker', async () => {
+    const value = manager();
+    const saved = await store.createContext(profile);
+    await value.setActiveContext(saved.name);
+    const active = await value.getActiveContext();
+    const handoff = await value.getHandoff();
+    const history = value.getVerifiedScopeHistory();
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await expect(value.setContextNamespace(saved.name, 'app', active ?? undefined)).rejects.toThrow('not found');
+    expect(await value.getHandoff()).toEqual(handoff);
+    expect(value.getVerifiedScopeHistory()).toEqual(history);
+  });
+
+  it('keeps the saved scope for retry after an unavailable restore', async () => {
+    const first = manager();
+    const saved = await store.createContext(profile);
+    await first.setActiveContext(saved.name);
+    await first.setContextNamespace(saved.name, 'app');
+    namespaceRead.mockRejectedValueOnce(new XCSHApiError(403));
+    const reload = manager();
+    expect(await reload.getActiveContext()).toBeNull();
+    expect(await reload.getHandoff()).toMatchObject({ selection: null, suppressInherited: true });
+    expect(await reload.getNamespaceSelectionContext()).toMatchObject({ defaultNamespace: 'app' });
+    expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'app' });
+  });
+
+  it('verifies default after confirmed absence and offers a picker if default fails', async () => {
+    const first = manager();
+    const saved = await store.createContext(profile);
+    await first.setActiveContext(saved.name);
+    await first.setContextNamespace(saved.name, 'app');
+    namespaceRead.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new XCSHApiError(403));
+    const blocked = manager();
+    expect(await blocked.getActiveContext()).toBeNull();
+    expect(namespaceRead.mock.calls.slice(-2).map(([name]) => name)).toEqual(['app', 'default']);
+    await blocked.setContextNamespace(saved.name, 'replacement');
+    expect(await blocked.getActiveContext()).toMatchObject({ defaultNamespace: 'replacement' });
+    namespaceRead.mockResolvedValueOnce(undefined);
+    expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'default' });
+  });
+
+  it('rejects late selection and rolls back a failed history write', async () => {
+    const first = manager();
+    const saved = await store.createContext(profile);
+    await first.setActiveContext(saved.name);
+    const before = await first.getHandoff();
+    const history = first.getVerifiedScopeHistory();
+    const update = state.update.getMockImplementation();
+    if (!update) {
+      throw new Error('Missing workspace state implementation');
+    }
+    state.update.mockImplementationOnce(update);
+    state.update.mockRejectedValueOnce(new Error('history failed'));
+    await expect(first.setContextNamespace(saved.name, 'app')).rejects.toThrow('history failed');
+    expect(await first.getHandoff()).toEqual(before);
+    expect(first.getVerifiedScopeHistory()).toEqual(history);
+    expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'default' });
+
+    type Namespace = Awaited<ReturnType<XCSHClient['readNamespace']>>;
+    let finishRead: (value: Namespace) => void = () => {};
+    let beginRead: () => void = () => {};
+    const read = new Promise<Namespace>((resolve) => {
+      finishRead = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      beginRead = resolve;
+    });
+    namespaceRead.mockImplementationOnce(() => {
+      beginRead();
+      return read;
+    });
+    const pending = first.setContextNamespace(saved.name, 'app');
+    await started;
+    first.initFileWatcher(path.join(root, 'other'));
+    finishRead({ metadata: { name: 'app' }, spec: {}, description: '' });
+    await expect(pending).rejects.toThrow('Workspace selection changed');
+    expect(await first.getActiveContext()).toBeNull();
+    expect(await manager().getHandoff()).toMatchObject({ selection: before.selection });
+  });
+
   it('blocks inherited configuration when restoration fails and keeps existing activation on failed switch', async () => {
     process.env.XCSH_API_URL = 'https://inherited.example.test';
     process.env.XCSH_API_TOKEN = 'inherited-token';
@@ -125,8 +212,8 @@ describe('verified editor contexts', () => {
     const selected = await store.createContext(profile);
     const other = await store.createContext({ ...profile, apiToken: 'different-token' });
     await a.setActiveContext(selected.name);
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    await expect(a.setActiveContext(other.name)).rejects.toThrow('Unable to verify');
+    namespaceRead.mockRejectedValueOnce(new XCSHApiError(401));
+    await expect(a.setActiveContext(other.name)).rejects.toThrow('Could not verify');
     expect(await a.getActiveContext()).toMatchObject({
       name: selected.name,
       apiToken: profile.apiToken,

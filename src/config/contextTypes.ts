@@ -47,7 +47,8 @@ export interface ContextManagerInterface {
   getActiveContext(): Promise<XCSHContext | null>;
   getContexts(): Promise<XCSHContext[]>;
   getClient(contextName: string): Promise<XCSHClient>;
-  getHandoff?(): Promise<ContextHandoff & { revision: number }>;
+  getHandoff?(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }>;
+  getLaunchHandoff?(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }>;
   /** Whether the user has explicitly activated a context this session (session gate). */
   isSessionActivated(): boolean;
   onDidChangeContext: vscode.Event<void>;

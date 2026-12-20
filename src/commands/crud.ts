@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import * as vscode from 'vscode';
-import type { Resource } from '../api/client';
 import {
   getDangerLevel,
   getFieldDefaults,
@@ -15,9 +14,11 @@ import {
   requiresConfirmation,
 } from '../api/resourceTypes';
 import type { ContextManager } from '../config/contextManager';
+import { activeContextLocator } from '../config/contextTypes';
 import type { XCSHDescribeProvider } from '../providers/xcshDescribeProvider';
 import { XCSHFileSystemProvider } from '../providers/xcshFileSystemProvider';
 import { XCSHViewProvider } from '../providers/xcshViewProvider';
+import { prepareResourceMutation, resourceCollection } from '../services/resourceMutation';
 import type { ResourceNodeData } from '../tree/treeTypes';
 import type { NamespaceNode, ResourceNode, XCSHExplorerProvider } from '../tree/xcshExplorer';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
@@ -316,18 +317,14 @@ export function registerCrudCommands(
           return;
         }
 
-        const client = await contextManager.getClient(activeContext.name);
-        const apiBase = resourceType.apiBase || 'config';
-        const serviceSegment = resourceType.serviceSegment;
-
-        // Try to get existing resource to determine create vs update
-        let exists = false;
-        try {
-          await client.get(namespace, resourceType.apiPath, name, undefined, apiBase, serviceSegment);
-          exists = true;
-        } catch {
-          exists = false;
-        }
+        const reviewed = await prepareResourceMutation(contextManager, activeContext, {
+          action: 'apply',
+          collection: resourceCollection(resourceType),
+          namespace,
+          name,
+          body: resource,
+        });
+        const exists = reviewed.action === 'update';
 
         // Validate the resource payload before proceeding
         const operation = exists ? 'update' : 'create';
@@ -398,25 +395,20 @@ export function registerCrudCommands(
           return;
         }
 
-        // Apply resource - cast to any since we've validated the required fields exist
-        await vscode.window.withProgress(
+        const result = await vscode.window.withProgress(
           {
             location: vscode.ProgressLocation.Notification,
-            title:
-              action === 'Update' ? vscode.l10n.t('Updating {0}...', name) : vscode.l10n.t('Creating {0}...', name),
+            title: exists ? vscode.l10n.t('Updating {0}...', name) : vscode.l10n.t('Creating {0}...', name),
             cancellable: false,
           },
-          async () => {
-            const resourceData = resource as Resource;
-            if (exists) {
-              await client.replace(namespace, resourceType.apiPath, name, resourceData, apiBase, serviceSegment);
-            } else {
-              await client.create(namespace, resourceType.apiPath, resourceData, apiBase, serviceSegment);
-            }
-          },
+          () => reviewed.commit(),
         );
 
-        showInfo(vscode.l10n.t('{0}d {1}: {2}', action, getLocalizedDisplayName(resourceType.displayName), name));
+        if (result === 'unchanged') {
+          showInfo(vscode.l10n.t('{0} is unchanged.', name));
+        } else {
+          showInfo(vscode.l10n.t('{0}d {1}: {2}', action, getLocalizedDisplayName(resourceType.displayName), name));
+        }
         explorer.refresh();
       }, 'Apply resource');
     }),
@@ -427,17 +419,26 @@ export function registerCrudCommands(
     vscode.commands.registerCommand('xcsh.delete', async (node: ResourceNode) => {
       await withErrorHandling(async () => {
         const data = node.getData();
-        const client = await contextManager.getClient(data.profileName);
-        const apiBase = data.resourceType.apiBase || 'config';
-        const serviceSegment = data.resourceType.serviceSegment;
-
-        // Build the DELETE API path for RBAC check
-        // Format: /api/{apiBase}/namespaces/{namespace}/{serviceSegment?}/{apiPath}/{name}
-        let deletePath = `/api/${apiBase}/namespaces/${data.namespace}`;
-        if (serviceSegment) {
-          deletePath += `/${serviceSegment}`;
+        const active = await contextManager.getActiveContext();
+        if (!active || data.profileName !== activeContextLocator(active)) {
+          showWarning(vscode.l10n.t('The active scope changed. Refresh Explorer and try again.'));
+          return;
         }
-        deletePath += `/${data.resourceType.apiPath}/${data.name}`;
+        const collection = resourceCollection(data.resourceType);
+        const reviewed = await prepareResourceMutation(contextManager, active, {
+          action: 'delete',
+          collection,
+          namespace: data.namespace,
+          name: data.name,
+        });
+        if (reviewed.alreadyAbsent) {
+          await reviewed.commit();
+          showInfo(vscode.l10n.t('{0} is already absent.', data.name));
+          explorer.refresh();
+          return;
+        }
+        const client = await contextManager.getClient(data.profileName, active);
+        const deletePath = `${collection.replace('{namespace}', data.namespace)}/${encodeURIComponent(data.name)}`;
 
         // Check RBAC permissions before showing confirmation
         const hasPermission = await vscode.window.withProgress(
@@ -562,9 +563,7 @@ export function registerCrudCommands(
             title: vscode.l10n.t('Deleting {0}...', data.name),
             cancellable: false,
           },
-          async () => {
-            await client.delete(data.namespace, data.resourceType.apiPath, data.name, false, apiBase, serviceSegment);
-          },
+          () => reviewed.commit(),
         );
 
         showInfo(vscode.l10n.t('Deleted {0}: {1}', getLocalizedDisplayName(data.resourceType.displayName), data.name));
