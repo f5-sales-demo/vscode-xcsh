@@ -9,6 +9,7 @@ import { registerExportCommands } from './commands/exportResource';
 import { registerFileOperationCommands } from './commands/fileOperations';
 import { registerNamespaceCommands } from './commands/namespace';
 import { registerObservabilityCommands } from './commands/observability';
+import { registerScopePrototype } from './commands/scope/registerScopePrototype';
 import { ContextManager } from './config/contextManager';
 import { CloudStatusDashboardProvider } from './providers/cloudStatusDashboardProvider';
 import { HealthcheckFormProvider } from './providers/healthcheckFormProvider';
@@ -220,6 +221,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register context commands
   registerContextCommands(context, contextManager);
+  registerScopePrototype(context, contextManager, contextProvider);
 
   // Register CRUD commands
   registerNamespaceCommands(context, contextManager, explorerProvider);
