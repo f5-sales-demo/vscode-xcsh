@@ -16,7 +16,12 @@ import {
   validateDispatch,
   validateRelease,
 } from '../../../scripts/spec-delivery';
-import { expectedBundleName, parseAssetDigest, releaseApiPath } from '../../../scripts/sync-specs';
+import {
+  expectedBundleName,
+  parseAssetDigest,
+  releaseApiPath,
+  specArchiveExtractionCommand,
+} from '../../../scripts/sync-specs';
 
 const TARGET_COMMIT = 'a'.repeat(40);
 const EXPECTED_DELIVERY_ID = '7cb2102f09390ee13c2d0431738c3a782daf3d5d69ae1b9bdadc159db15c08a9';
@@ -97,6 +102,21 @@ function dispatchEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
 }
 
 describe('immutable spec delivery contract', () => {
+  it('uses native tar on Windows and retains unzip on Unix-like hosts', () => {
+    expect(specArchiveExtractionCommand('C:\\spec bundle.zip', 'C:\\staged specs', 'win32')).toEqual({
+      command: 'tar.exe',
+      args: ['-xf', 'C:\\spec bundle.zip', '-C', 'C:\\staged specs'],
+    });
+    expect(specArchiveExtractionCommand('/tmp/spec bundle.zip', '/tmp/staged specs', 'linux')).toEqual({
+      command: 'unzip',
+      args: ['-o', '/tmp/spec bundle.zip', '-d', '/tmp/staged specs'],
+    });
+    expect(specArchiveExtractionCommand('/tmp/spec bundle.zip', '/tmp/staged specs', 'darwin')).toEqual({
+      command: 'unzip',
+      args: ['-o', '/tmp/spec bundle.zip', '-d', '/tmp/staged specs'],
+    });
+  });
+
   it('computes the same canonical delivery ID as the upstream publisher', () => {
     expect(deliveryId(payload())).toBe(EXPECTED_DELIVERY_ID);
     expect(validateDispatch(payload())).toEqual(payload());
