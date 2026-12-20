@@ -44,12 +44,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(contextManager);
 
   // Client factory for creating API clients
-  const clientFactory = (ctx: { apiUrl: string; name: string }) => {
-    return contextManager.getClient(ctx.name);
-  };
-
-  // Initialize tree view providers
-  const explorerProvider = new XCSHExplorerProvider(contextManager, clientFactory);
+  const explorerProvider = new XCSHExplorerProvider(contextManager, (scope) =>
+    contextManager.getClient(scope.name, scope),
+  );
   const contextProvider = new ContextProvider(contextManager);
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {

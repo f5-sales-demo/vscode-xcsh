@@ -116,22 +116,29 @@ export function registerFileOperationCommands(
         }
 
         const kind = getManifestKind(doc.content);
-        const confirm = await vscode.window.showInformationMessage(
-          vscode.l10n.t('Apply {0} manifest from "{1}"?', kind ?? 'resource', vscode.workspace.asRelativePath(doc.uri)),
-          { modal: true },
-          vscode.l10n.t('Apply'),
+        const result = await resourceService.applyManifest(
+          contextName,
+          doc.content,
+          undefined,
+          async (_action, namespace) => {
+            const approve = vscode.l10n.t('Apply');
+            return (
+              (await vscode.window.showInformationMessage(
+                vscode.l10n.t(
+                  'Apply {0} manifest from {1} in namespace {2}?',
+                  kind ?? 'resource',
+                  vscode.workspace.asRelativePath(doc.uri),
+                  namespace,
+                ),
+                { modal: true },
+                approve,
+              )) === approve
+            );
+          },
         );
-        if (confirm !== vscode.l10n.t('Apply')) {
+        if (result.status === 'cancelled') {
           return;
         }
-
-        const result = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Applying manifest...'),
-          },
-          () => resourceService.applyManifest(contextName, doc.content),
-        );
 
         if (result.status === 'error') {
           showWarning(vscode.l10n.t('Apply failed: {0}', result.error?.message ?? 'Unknown error'));
@@ -174,26 +181,29 @@ export function registerFileOperationCommands(
         }
 
         const kind = getManifestKind(doc.content);
-        const confirm = await vscode.window.showInformationMessage(
-          vscode.l10n.t(
-            'Create {0} resource from "{1}"?',
-            kind ?? 'resource',
-            vscode.workspace.asRelativePath(doc.uri),
-          ),
-          { modal: true },
-          vscode.l10n.t('Create'),
+        const result = await resourceService.createManifest(
+          contextName,
+          doc.content,
+          undefined,
+          async (_action, namespace) => {
+            const approve = vscode.l10n.t('Create');
+            return (
+              (await vscode.window.showInformationMessage(
+                vscode.l10n.t(
+                  'Create {0} resource from {1} in namespace {2}?',
+                  kind ?? 'resource',
+                  vscode.workspace.asRelativePath(doc.uri),
+                  namespace,
+                ),
+                { modal: true },
+                approve,
+              )) === approve
+            );
+          },
         );
-        if (confirm !== vscode.l10n.t('Create')) {
+        if (result.status === 'cancelled') {
           return;
         }
-
-        const result = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Creating resource...'),
-          },
-          () => resourceService.createManifest(contextName, doc.content),
-        );
 
         if (result.status === 'error') {
           if (result.error?.message?.includes('ALREADY_EXISTS') || result.error?.httpStatus === 409) {
@@ -295,22 +305,24 @@ export function registerFileOperationCommands(
 
         const kind = getManifestKind(doc.content);
         const resourceName = getResourceName(doc.content) ?? kind ?? 'resource';
-        const confirm = await vscode.window.showWarningMessage(
-          vscode.l10n.t('Delete "{0}" from F5 XC? This cannot be undone.', resourceName),
-          { modal: true },
-          vscode.l10n.t('Delete'),
+        const result = await resourceService.deleteFromManifest(
+          contextName,
+          doc.content,
+          undefined,
+          async (_action, namespace) => {
+            const approve = vscode.l10n.t('Delete');
+            return (
+              (await vscode.window.showWarningMessage(
+                vscode.l10n.t('Delete {0} from namespace {1}? This cannot be undone.', resourceName, namespace),
+                { modal: true },
+                approve,
+              )) === approve
+            );
+          },
         );
-        if (confirm !== vscode.l10n.t('Delete')) {
+        if (result.status === 'cancelled') {
           return;
         }
-
-        const result = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Deleting {0}...', resourceName),
-          },
-          () => resourceService.deleteFromManifest(contextName, doc.content),
-        );
 
         if (result.status === 'error') {
           showWarning(vscode.l10n.t('Delete failed: {0}', result.error?.message ?? 'Unknown error'));

@@ -23,10 +23,7 @@ jest.mock('vscode', () => ({
 const mockResourceClient = {
   get: jest.fn(),
   exportOne: jest.fn(),
-  apply: jest.fn(),
-  create: jest.fn(),
   diff: jest.fn(),
-  delete: jest.fn(),
 };
 
 const mockKindResolver = {
@@ -84,9 +81,17 @@ jest.mock('../../xcsh/specBridge', () => ({
   getKindResolver: jest.fn(() => mockKindResolver),
 }));
 
+const mockPrepareResourceMutation = jest.fn();
+jest.mock('../../services/resourceMutation', () => ({
+  prepareResourceMutation: (...args: unknown[]) => mockPrepareResourceMutation(...args),
+}));
+
 // Mock XCSHApiError
 jest.mock('../../utils/errors', () => {
   class XCSHApiError extends Error {
+    get userFriendlyMessage() {
+      return this.body;
+    }
     public readonly statusCode: number;
     public readonly body: string;
     constructor(statusCode: number, body: string) {
@@ -107,6 +112,7 @@ jest.mock('../../utils/errors', () => {
 
 import type { ContextManager } from '../../config/contextManager';
 import { ResourceService } from '../../services/resourceService';
+import { XCSHApiError } from '../../utils/errors';
 
 function makeMockContextManager(): ContextManager {
   return {
@@ -134,6 +140,7 @@ describe('ResourceService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrepareResourceMutation.mockReset();
     mockContextManager = makeMockContextManager();
     service = new ResourceService(mockContextManager);
   });
@@ -239,21 +246,29 @@ describe('ResourceService', () => {
       spec: { domains: ['example.com'] },
     });
 
-    it('delegates to ResourceClient.apply', async () => {
-      mockResourceClient.apply.mockResolvedValue({ status: 'created', resource: {}, durationMs: 100 });
+    it('passes the manifest and effective namespace to the shared review', async () => {
+      const commit = jest.fn().mockResolvedValue('created');
+      const approve = jest.fn().mockResolvedValue(true);
+      mockPrepareResourceMutation.mockResolvedValue({ action: 'create', commit });
 
-      const result = await service.applyManifest('test-ctx', validManifest);
+      const result = await service.applyManifest('test-ctx', validManifest, undefined, approve);
 
       expect(result.status).toBe('created');
-      expect(mockResourceClient.apply).toHaveBeenCalled();
+      expect(mockPrepareResourceMutation).toHaveBeenCalledWith(
+        mockContextManager,
+        expect.objectContaining({ name: 'test-ctx' }),
+        expect.objectContaining({ action: 'apply', name: 'my-lb', namespace: 'default' }),
+      );
+      expect(approve).toHaveBeenCalledWith('create', 'default');
+      expect(commit).toHaveBeenCalledTimes(1);
     });
 
-    it('returns unchanged when resource matches', async () => {
-      mockResourceClient.apply.mockResolvedValue({ status: 'unchanged', resource: {} });
-
-      const result = await service.applyManifest('test-ctx', validManifest);
-
-      expect(result.status).toBe('unchanged');
+    it('does not commit a declined review', async () => {
+      const commit = jest.fn();
+      mockPrepareResourceMutation.mockResolvedValue({ action: 'update', commit });
+      const result = await service.applyManifest('test-ctx', validManifest, undefined, () => Promise.resolve(false));
+      expect(result.status).toBe('cancelled');
+      expect(commit).not.toHaveBeenCalled();
     });
 
     it('returns error for empty content', async () => {
@@ -274,24 +289,20 @@ describe('ResourceService', () => {
       spec: {},
     });
 
-    it('creates when resource does not exist', async () => {
-      mockResourceClient.get.mockResolvedValue({ error: { kind: 'not_found', message: 'Not found' } });
-      mockResourceClient.create.mockResolvedValue({ status: 'created', resource: {}, durationMs: 50 });
-
-      const result = await service.createManifest('test-ctx', validManifest);
-
-      expect(result.status).toBe('created');
-      expect(mockResourceClient.create).toHaveBeenCalled();
+    it('submits an explicit create to the guard', async () => {
+      mockPrepareResourceMutation.mockResolvedValue({ commit: jest.fn().mockResolvedValue('created') });
+      expect((await service.createManifest('test-ctx', validManifest)).status).toBe('created');
+      expect(mockPrepareResourceMutation).toHaveBeenCalledWith(
+        mockContextManager,
+        expect.anything(),
+        expect.objectContaining({ action: 'create' }),
+      );
     });
 
-    it('returns error when resource already exists', async () => {
-      mockResourceClient.get.mockResolvedValue({ resource: { metadata: { name: 'new-lb' }, spec: {} } });
-
+    it('reports the preflight conflict', async () => {
+      mockPrepareResourceMutation.mockRejectedValue(new XCSHApiError(409));
       const result = await service.createManifest('test-ctx', validManifest);
-
-      expect(result.status).toBe('error');
-      expect(result.error?.message).toContain('already exists');
-      expect(mockResourceClient.create).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: 'error', error: { httpStatus: 409 } });
     });
   });
 
@@ -345,40 +356,14 @@ describe('ResourceService', () => {
       spec: {},
     });
 
-    it('delegates to ResourceClient.delete with kind and name', async () => {
-      mockResourceClient.delete.mockResolvedValue({
-        status: 'deleted',
-        name: 'my-lb',
-        kind: 'http_loadbalancer',
-        durationMs: 30,
-      });
-
-      const result = await service.deleteFromManifest('test-ctx', validManifest);
-
+    it('sends the namespace override and resource name to the guard', async () => {
+      mockPrepareResourceMutation.mockResolvedValue({ commit: jest.fn().mockResolvedValue('deleted') });
+      const result = await service.deleteFromManifest('test-ctx', validManifest, 'custom-ns');
       expect(result.status).toBe('deleted');
-      expect(mockResourceClient.delete).toHaveBeenCalledWith(
-        'http_loadbalancer',
-        'my-lb',
-        expect.any(Object),
-        undefined,
-      );
-    });
-
-    it('passes namespace override', async () => {
-      mockResourceClient.delete.mockResolvedValue({
-        status: 'deleted',
-        name: 'my-lb',
-        kind: 'http_loadbalancer',
-        durationMs: 30,
-      });
-
-      await service.deleteFromManifest('test-ctx', validManifest, 'custom-ns');
-
-      expect(mockResourceClient.delete).toHaveBeenCalledWith(
-        'http_loadbalancer',
-        'my-lb',
-        expect.any(Object),
-        'custom-ns',
+      expect(mockPrepareResourceMutation).toHaveBeenCalledWith(
+        mockContextManager,
+        expect.anything(),
+        expect.objectContaining({ action: 'delete', namespace: 'custom-ns', name: 'my-lb' }),
       );
     });
   });

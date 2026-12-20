@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import * as vscode from 'vscode';
-import type { Resource } from '../api/client';
 import { RESOURCE_TYPES } from '../api/resourceTypes';
 import type { ContextManager } from '../config/contextManager';
+import type { XCSHContext } from '../config/contextTypes';
+import { prepareResourceMutation, resourceCollection } from '../services/resourceMutation';
 import { showError, showInfo } from '../utils/errors';
 import { getLocalizedDisplayName } from '../utils/l10nHelpers';
 import { getLogger } from '../utils/logger';
@@ -20,6 +21,14 @@ interface XCSHUri {
   resourceName: string;
 }
 
+interface RemoteFile {
+  data: Uint8Array;
+  mtime: number;
+  ctime: number;
+  scope: XCSHContext;
+  configuration: { metadata: unknown; spec: unknown };
+}
+
 /**
  * Virtual file system provider for F5 XC resources.
  * Allows editing resources with Cmd+S saving directly to F5 XC API.
@@ -30,11 +39,8 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   private readonly _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this._onDidChangeFile.event;
 
-  // Cache for file contents (content loaded when file is opened)
-  private readonly fileContents = new Map<string, Uint8Array>();
-
-  // Cache for file metadata
-  private readonly fileMeta = new Map<string, { mtime: number; ctime: number }>();
+  private readonly files = new Map<string, RemoteFile>();
+  private readonly pendingReads = new Map<string, Promise<RemoteFile>>();
 
   constructor(
     private readonly contextManager: ContextManager,
@@ -76,27 +82,9 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     return new vscode.Disposable(() => {});
   }
 
-  stat(uri: vscode.Uri): vscode.FileStat {
-    const key = uri.toString();
-    const meta = this.fileMeta.get(key);
-
-    if (meta) {
-      return {
-        type: vscode.FileType.File,
-        ctime: meta.ctime,
-        mtime: meta.mtime,
-        size: this.fileContents.get(key)?.length || 0,
-      };
-    }
-
-    // If not in cache, it's a new file being opened
-    const now = Date.now();
-    return {
-      type: vscode.FileType.File,
-      ctime: now,
-      mtime: now,
-      size: 0,
-    };
+  async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
+    const file = await this.getFile(uri);
+    return { type: vscode.FileType.File, ctime: file.ctime, mtime: file.mtime, size: file.data.length };
   }
 
   readDirectory(): [string, vscode.FileType][] {
@@ -109,18 +97,37 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    return (await this.getFile(uri)).data;
+  }
+
+  private async getFile(uri: vscode.Uri): Promise<RemoteFile> {
     const key = uri.toString();
-
-    // Return cached content if available
-    if (this.fileContents.has(key)) {
-      const cached = this.fileContents.get(key);
-      if (cached) {
-        return cached;
-      }
-      throw vscode.FileSystemError.FileNotFound(uri);
+    const cached = this.files.get(key);
+    if (cached) {
+      return cached;
     }
+    const pending = this.pendingReads.get(key);
+    if (pending) {
+      return pending;
+    }
+    // VS Code can request stat and content concurrently. Both need the same initial snapshot.
+    const operation = this.fetchFile(uri)
+      .then((file) => {
+        if (this.pendingReads.get(key) === operation) {
+          this.files.set(key, file);
+        }
+        return file;
+      })
+      .finally(() => {
+        if (this.pendingReads.get(key) === operation) {
+          this.pendingReads.delete(key);
+        }
+      });
+    this.pendingReads.set(key, operation);
+    return operation;
+  }
 
-    // Fetch from API
+  private async fetchFile(uri: vscode.Uri): Promise<RemoteFile> {
     const { profileName, namespace, resourceType, resourceName } = this.parseUri(uri);
 
     const resourceTypeInfo = RESOURCE_TYPES[resourceType];
@@ -129,11 +136,19 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     }
 
     try {
-      const client = await this.contextManager.getClient(profileName);
-      const apiBase = resourceTypeInfo.apiBase || 'config';
+      const scope = await this.contextManager.getActiveContext();
+      if (!scope) {
+        throw vscode.FileSystemError.NoPermissions('Select a verified XC scope.');
+      }
+      const client = await this.contextManager.getClient(profileName, scope);
 
       // Get the full resource (without GET_RSP_FORMAT_FOR_REPLACE which returns spec-only)
-      const response = await client.get(namespace, resourceTypeInfo.apiPath, resourceName, undefined, apiBase);
+      const response = await client.getWithOptions(namespace, resourceTypeInfo.apiPath, resourceName, {
+        apiBase: resourceTypeInfo.apiBase,
+        serviceSegment: resourceTypeInfo.serviceSegment,
+        customGetPath: resourceTypeInfo.customGetPath,
+      });
+      this.contextManager.assertActiveContext(scope);
 
       // Handle different F5 XC API response structures
       const responseAny = response as unknown as Record<string, unknown>;
@@ -193,12 +208,8 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
       const content = JSON.stringify(resource, null, 2);
       const data = new TextEncoder().encode(content);
 
-      // Cache the content
       const now = Date.now();
-      this.fileContents.set(key, data);
-      this.fileMeta.set(key, { ctime: now, mtime: now });
-
-      return data;
+      return { data, ctime: now, mtime: now, scope, configuration: { metadata, spec } };
     } catch {
       logger.error('resource.operation.failed');
       throw vscode.FileSystemError.FileNotFound(uri);
@@ -210,7 +221,7 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     content: Uint8Array,
     _options: { create: boolean; overwrite: boolean },
   ): Promise<void> {
-    const { profileName, namespace, resourceType, resourceName } = this.parseUri(uri);
+    const { namespace, resourceType, resourceName } = this.parseUri(uri);
 
     const resourceTypeInfo = RESOURCE_TYPES[resourceType];
     if (!resourceTypeInfo) {
@@ -288,15 +299,20 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     }
 
     // Build the request body with only metadata and spec (strip system_metadata, status, etc.)
-    const requestBody = {
-      metadata,
-      spec,
-    } as unknown as Resource;
-
-    // Apply to F5 XC
     try {
-      const client = await this.contextManager.getClient(profileName);
-      const apiBase = resourceTypeInfo.apiBase || 'config';
+      const key = uri.toString();
+      const original = this.files.get(key);
+      if (!original) {
+        throw vscode.FileSystemError.NoPermissions('Reopen the resource before saving.');
+      }
+      const review = await prepareResourceMutation(this.contextManager, original.scope, {
+        action: 'update',
+        collection: resourceCollection(resourceTypeInfo),
+        namespace,
+        name: resourceName,
+        body: { metadata: { ...metadata, name: resourceName, namespace }, spec },
+        reviewedConfiguration: original.configuration,
+      });
 
       await vscode.window.withProgress(
         {
@@ -304,18 +320,17 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
           title: `Saving ${resourceName}...`,
           cancellable: false,
         },
-        async () => {
-          await client.replace(namespace, resourceTypeInfo.apiPath, resourceName, requestBody, apiBase);
-        },
+        () => review.commit(),
       );
 
-      // Update cache
-      const key = uri.toString();
-      this.fileContents.set(key, content);
-      this.fileMeta.set(key, {
-        ctime: this.fileMeta.get(key)?.ctime || Date.now(),
-        mtime: Date.now(),
-      });
+      if (this.files.get(key) === original) {
+        this.files.set(key, {
+          ...original,
+          data: content,
+          mtime: Math.max(Date.now(), original.mtime + 1),
+          configuration: { metadata: review.resource?.metadata, spec: review.resource?.spec },
+        });
+      }
 
       showInfo(vscode.l10n.t('Saved {0}: {1}', getLocalizedDisplayName(resourceTypeInfo.displayName), resourceName));
       logger.info('resource.operation.completed');
@@ -327,16 +342,12 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
     } catch (error) {
       const err = error as Error;
       logger.error('resource.operation.failed');
-      showError('Failed to save resource');
       throw vscode.FileSystemError.NoPermissions(err.message);
     }
   }
 
   delete(uri: vscode.Uri): void {
-    // Remove from cache
-    const key = uri.toString();
-    this.fileContents.delete(key);
-    this.fileMeta.delete(key);
+    this.clearCache(uri);
   }
 
   rename(): void {
@@ -349,11 +360,11 @@ export class XCSHFileSystemProvider implements vscode.FileSystemProvider {
   clearCache(uri?: vscode.Uri): void {
     if (uri) {
       const key = uri.toString();
-      this.fileContents.delete(key);
-      this.fileMeta.delete(key);
+      this.files.delete(key);
+      this.pendingReads.delete(key);
     } else {
-      this.fileContents.clear();
-      this.fileMeta.clear();
+      this.files.clear();
+      this.pendingReads.clear();
     }
   }
 }

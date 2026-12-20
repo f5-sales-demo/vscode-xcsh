@@ -154,25 +154,27 @@ test('managed tenant discovery retries after a failure before applying', async (
 });
 
 test('namespace inventory failure keeps the applied namespace and offers retry', async () => {
-  const listNamespaces = jest
+  const readNamespaceInventory = jest
     .fn()
     .mockRejectedValueOnce(new Error('inventory offline'))
-    .mockResolvedValue([{ name: 'default' }]);
+    .mockResolvedValue({ names: ['default'] });
   const setContextNamespace = jest.fn();
   const manager = {
     reviewContext: jest.fn().mockReturnValue({ context, raw: 'reviewed' }),
     getRememberedNamespace: jest.fn(),
     setActiveContext: jest.fn().mockResolvedValue(true),
     getActiveContext: jest.fn().mockResolvedValue(context),
-    getClient: jest.fn().mockResolvedValue({ listNamespaces }),
+    getNamespaceSelectionContext: jest.fn().mockResolvedValue(context),
+    assertNamespaceScope: jest.fn(),
+    readNamespaceInventory,
     setContextNamespace,
   } as unknown as ContextManager;
   const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
-  jest.mocked(vscode.window.showWarningMessage).mockResolvedValueOnce('Retry namespace inventory' as never);
   jest.mocked(vscode.window.showQuickPick).mockImplementationOnce(async (items) => (await items)[0]);
+  jest.mocked(vscode.window.showQuickPick).mockResolvedValueOnce(undefined);
   try {
     await expect(new ContextActivationController(manager).run('candidate', true)).resolves.toBe(true);
-    expect(listNamespaces).toHaveBeenCalledTimes(2);
+    expect(readNamespaceInventory).toHaveBeenCalledTimes(2);
     expect(setContextNamespace).not.toHaveBeenCalled();
   } finally {
     fetchMock.mockRestore();

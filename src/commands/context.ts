@@ -5,13 +5,13 @@ import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
 import { isReservedEnvKey, isValidEnvKey } from '../config/contextTypes';
 import type { ContextTreeItem } from '../tree/contextProvider';
-import { buildSelectableNamespaces } from '../tree/xcshExplorer';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
 import { ContextActivationController } from './contextActivation';
 import { ContextAddController } from './contextAddWizard';
 import { ContextBundleController } from './contextBundles';
 import { ContextEditController, type ContextEditTarget } from './contextEdit';
 import { ContextPickerController } from './contextPicker';
+import { pickNamespace } from './namespacePicker';
 
 /**
  * Resolve the target context name: use the tree node if invoked from the view,
@@ -188,41 +188,10 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
     }),
   );
 
-  // SELECT ACTIVE NAMESPACE (Resources view) — pick from a live list of tenant
-  // namespaces (default + custom, excluding system/shared) and activate it.
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.selectActiveNamespace', async () => {
-      await withErrorHandling(async () => {
-        const activeContext = await contextManager.getActiveContext();
-        if (!activeContext) {
-          showWarning(vscode.l10n.t('No active context'));
-          return;
-        }
-
-        const client = await contextManager.getClient(activeContext.name);
-        const namespaces = await client.listNamespaces();
-        const selectable = buildSelectableNamespaces(namespaces.map((ns) => ns.name));
-        if (selectable.length === 0) {
-          showWarning(vscode.l10n.t('No selectable namespaces available'));
-          return;
-        }
-
-        const current = activeContext.defaultNamespace || 'default';
-        const picked = await vscode.window.showQuickPick(
-          selectable.map((name) => ({
-            label: name,
-            description: name === current ? vscode.l10n.t('active') : undefined,
-          })),
-          { placeHolder: vscode.l10n.t('Select active namespace'), ignoreFocusOut: true },
-        );
-        if (!picked || picked.label === current) {
-          return;
-        }
-
-        await contextManager.setContextNamespace(activeContext.name, picked.label, activeContext);
-        showInfo(vscode.l10n.t('Active namespace set to {0}', picked.label));
-      }, 'Select active namespace');
-    }),
+    vscode.commands.registerCommand('xcsh.selectActiveNamespace', () =>
+      withErrorHandling(() => pickNamespace(contextManager), 'Select active namespace'),
+    ),
   );
 
   // VALIDATE CONTEXT

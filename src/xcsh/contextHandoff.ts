@@ -8,8 +8,10 @@ import {
   type ContextHandoff,
   isF5ContextEnvKey,
   serializeContextHandoff,
+  XCSH_NAMESPACE,
 } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
+import type { ContextManagerInterface } from '../config/contextTypes';
 
 const run = promisify(execFile);
 export const UPGRADE_XCSH = 'brew upgrade f5-sales-demo/tap/xcsh';
@@ -29,16 +31,29 @@ export async function supportsContextHandoff(binary: string): Promise<boolean> {
 }
 
 export function contextLaunchEnvironment(
-  handoff: ContextHandoff = { selection: null, suppressInherited: false },
+  handoff: ContextHandoff & { inheritedNamespace?: string } = { selection: null, suppressInherited: false },
 ): Record<string, string | null> {
   const env: Record<string, string | null> = {};
   if (handoff.suppressInherited) {
     for (const key of Object.keys(process.env).filter(isF5ContextEnvKey)) {
       env[key] = null;
     }
+  } else if (handoff.inheritedNamespace) {
+    env[XCSH_NAMESPACE] = handoff.inheritedNamespace;
   }
   env[CONTEXT_HANDOFF_ENV] = serializeContextHandoff(handoff);
   return env;
+}
+
+export async function verifiedLaunchHandoff(manager: ContextManagerInterface) {
+  try {
+    return { handoff: await (manager.getLaunchHandoff?.() ?? manager.getHandoff?.()) };
+  } catch {
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('xcsh could not verify the editor scope for this launch. Refresh the scope and try again.'),
+    );
+    return undefined;
+  }
 }
 
 export async function offerContextHandoffUpgrade(): Promise<void> {

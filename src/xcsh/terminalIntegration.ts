@@ -3,7 +3,12 @@
 import * as vscode from 'vscode';
 import type { ContextManagerInterface } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
-import { contextLaunchEnvironment, offerContextHandoffUpgrade, supportsContextHandoff } from './contextHandoff';
+import {
+  contextLaunchEnvironment,
+  offerContextHandoffUpgrade,
+  supportsContextHandoff,
+  verifiedLaunchHandoff,
+} from './contextHandoff';
 import { findXcshBinary } from './processManager';
 
 const BREW_INSTALL_CMD = 'brew install f5-sales-demo/tap/xcsh';
@@ -41,11 +46,14 @@ export function registerTerminalIntegration(
       void offerContextHandoffUpgrade();
       return undefined;
     }
-    const handoff = await manager.getHandoff?.();
+    const launch = await verifiedLaunchHandoff(manager);
+    if (!launch) {
+      return undefined;
+    }
     return {
       name: 'xcsh',
       shellPath: binary,
-      env: contextLaunchEnvironment(handoff),
+      env: contextLaunchEnvironment(launch.handoff),
       cwd: vscode.workspace.workspaceFolders?.[0]?.uri,
       iconPath: new vscode.ThemeIcon('terminal'),
     };

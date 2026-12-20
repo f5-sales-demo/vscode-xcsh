@@ -30,7 +30,7 @@ export function registerNamespaceCommands(
         throw new Error(vscode.l10n.t('The active scope changed. Refresh Explorer and try again.'));
       }
       const assertCurrent = () => manager.assertActiveContext(context);
-      const client = await manager.getClient(context.name);
+      const client = await manager.getClient(context.name, context);
       const signal = AbortSignal.timeout(120000);
       const name =
         verb === 'create'
@@ -92,7 +92,20 @@ export function registerNamespaceCommands(
       }
       showInfo(vscode.l10n.t('Verified namespace change for {0}.', name));
       if (verb === 'delete' && context.defaultNamespace === name) {
-        await manager.setContextNamespace(context.name, 'default', context);
+        try {
+          await manager.recoverDeletedNamespace(context);
+          showInfo(vscode.l10n.t('Active namespace set to default.'));
+        } catch {
+          const choose = vscode.l10n.t('Choose Namespace');
+          if (
+            (await vscode.window.showWarningMessage(
+              vscode.l10n.t('A replacement namespace could not be verified for the current scope.'),
+              choose,
+            )) === choose
+          ) {
+            await vscode.commands.executeCommand('xcsh.selectActiveNamespace');
+          }
+        }
       }
       if (verb === 'create') {
         const use = vscode.l10n.t('Select Namespace');

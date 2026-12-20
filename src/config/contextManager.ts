@@ -9,6 +9,7 @@ import {
   DuplicateContextError,
   delegatedApiBase,
   type ExportBundle,
+  findManagedTenantById,
   type ImportResult,
   isContextId,
   isNamespaceName,
@@ -71,7 +72,8 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   private watcher?: vscode.Disposable;
   private folder?: string;
   private active?: ActiveProfile;
-  private inheritedNamespace?: string;
+  private inherited?: XCSHContext;
+  private pendingNamespace?: { context: XCSHContext; profile?: ActiveProfile };
   private selectionRequired = false;
   private generation = 0;
   private scopeRevision = 0;
@@ -101,15 +103,22 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     this.watcher?.dispose();
     this.folder = folder;
     this.active = undefined;
-    this.inheritedNamespace = undefined;
+    this.inherited = undefined;
+    this.pendingNamespace = undefined;
     this.scopeRevision++;
     const generation = ++this.generation;
-    const saved = this.state?.get<unknown>(this.key());
+    const key = this.key();
+    const saved = this.state?.get<unknown>(key);
     this.selectionRequired =
       saved !== undefined ||
       fs.existsSync(getActiveContextPath()) ||
       Boolean(folder && fs.existsSync(getLocalActiveContextPath(folder)));
-    this.restore = saved === undefined ? Promise.resolve() : this.restoreSelection(saved, generation);
+    this.restore = this.writes.then(() => {
+      if (generation !== this.generation) {
+        return;
+      }
+      return this.restoreSelection(this.state?.get<unknown>(key), generation);
+    });
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(vscode.Uri.file(path.dirname(this.store.contextsDir)), 'contexts/*.json'),
     );
@@ -128,19 +137,42 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   private async restoreSelection(saved: unknown, generation: number): Promise<void> {
     try {
-      const selection = parseSavedSelection(saved);
-      const verified = await verifyProfileSelection(this.store, selection);
-      if (generation === this.generation) {
-        this.active = {
-          ...verified,
-          selection: { ...selection, namespace: verified.context.defaultNamespace },
-        };
-        this.scopeRevision++;
+      if (saved === undefined) {
+        const context = this.inheritedCandidate();
+        if (!context) {
+          return;
+        }
+        this.pendingNamespace = { context };
+        const assertCurrent = () => this.assertGeneration(generation);
+        const namespace = await this.verifyNamespace(context, context.defaultNamespace, assertCurrent, undefined, true);
+        assertCurrent();
+        this.inherited = { ...context, defaultNamespace: namespace };
+        this.pendingNamespace = undefined;
+      } else {
+        const selection = parseSavedSelection(saved);
+        const profile = await this.bindProfile(selection, generation);
+        this.pendingNamespace = { context: profile.context, profile };
+        const assertCurrent = () => this.assertProfile(profile, generation);
+        const namespace = await this.verifyNamespace(
+          profile.context,
+          selection.namespace,
+          assertCurrent,
+          undefined,
+          true,
+        );
+        assertCurrent();
+        if (namespace !== selection.namespace) {
+          await this.commitSelection({ ...selection, namespace }, profile, generation);
+          return;
+        }
+        this.active = profile;
+        this.pendingNamespace = undefined;
       }
+      this.scopeRevision++;
     } catch {
       if (generation === this.generation) {
         void vscode.window.showWarningMessage(
-          vscode.l10n.t('The saved XC scope could not be verified. Select a profile again.'),
+          vscode.l10n.t('The XC scope could not be verified. Select a namespace or profile to retry.'),
         );
       }
     } finally {
@@ -163,14 +195,14 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     }
   }
 
-  private inheritedContext(): XCSHContext | null {
+  private inheritedCandidate(): XCSHContext | null {
     if (this.selectionRequired) {
       return null;
     }
     const url = process.env[XCSH_API_URL];
     const apiUrl = url && savedContextOrigin(url);
     const apiToken = process.env[XCSH_API_TOKEN];
-    const namespace = this.inheritedNamespace ?? process.env[XCSH_NAMESPACE];
+    const namespace = process.env[XCSH_NAMESPACE];
     if (!apiUrl || !apiToken || !isSavedContextToken(apiToken)) {
       return null;
     }
@@ -184,7 +216,11 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   async getActiveContext(): Promise<XCSHContext | null> {
     await this.restore;
-    return this.checkActive()?.context ?? this.inheritedContext();
+    return this.checkActive()?.context ?? this.inherited ?? null;
+  }
+
+  async getNamespaceSelectionContext(): Promise<XCSHContext | null> {
+    return (await this.getActiveContext()) ?? this.pendingNamespace?.context ?? null;
   }
 
   async getActiveContextName(): Promise<string | null> {
@@ -195,13 +231,32 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return Boolean(this.checkActive());
   }
 
-  async getHandoff(): Promise<ContextHandoff & { revision: number }> {
+  async getHandoff(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }> {
     await this.restore;
     return {
       selection: this.checkActive()?.selection ?? null,
-      suppressInherited: this.selectionRequired,
+      suppressInherited: this.selectionRequired || Boolean(this.pendingNamespace && !this.inherited),
       revision: this.scopeRevision,
+      ...(this.inherited && { inheritedNamespace: this.inherited.defaultNamespace }),
     };
+  }
+
+  async getLaunchHandoff(): ReturnType<ContextManager['getHandoff']> {
+    const handoff = await this.getHandoff();
+    const active = this.checkActive();
+    if (handoff.selection && active) {
+      const verified = await verifyProfileSelection(this.store, handoff.selection, {
+        expectedRoute: active.context.delegatedTenant?.routeName,
+      });
+      this.assertActiveContext(active.context);
+      if (verified.context.defaultNamespace !== handoff.selection.namespace) {
+        throw new ContextError(vscode.l10n.t('xcsh could not verify the editor namespace for this launch.'));
+      }
+    }
+    if (handoff.revision !== this.scopeRevision) {
+      throw new ContextError(vscode.l10n.t('The active scope changed. Retry the xcsh launch.'));
+    }
+    return handoff;
   }
 
   async getContexts(): Promise<XCSHContext[]> {
@@ -282,67 +337,187 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     expectedRevision?: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    await this.restore;
     const generation = ++this.generation;
     const { context, raw } = this.store.reviewTarget({ name });
     if (expectedRevision !== undefined && raw !== expectedRevision) {
       throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
     }
-    const selection = {
+    const selection: SavedSelection = {
       profileId: name,
       origin: context.apiUrl,
       tenant,
       namespace: isNamespaceName(namespace) ? namespace : 'default',
     };
-    const verified = await verifyProfileSelection(this.store, selection, { expectedRoute, signal });
+    const profile = await this.bindProfile(selection, generation, expectedRoute, raw, signal);
     const current = this.checkActive();
-    if (
-      current &&
+    const sameTenant =
+      current !== undefined &&
       current.selection.profileId === selection.profileId &&
       current.selection.origin === selection.origin &&
       isDeepStrictEqual(current.selection.tenant, selection.tenant) &&
-      current.context.delegatedTenant?.routeName === verified.context.delegatedTenant?.routeName
-    ) {
-      current.assertCurrent();
+      current.context.delegatedTenant?.routeName === profile.context.delegatedTenant?.routeName;
+    const requested = sameTenant ? current.selection.namespace : selection.namespace;
+    const assertCurrent = () => this.assertProfile(profile, generation, signal);
+    const verified = await this.verifyNamespace(profile.context, requested, assertCurrent, signal, true, () => {
+      if (sameTenant || (!this.active && !this.inherited)) {
+        this.blockNamespace(profile.context, profile);
+      }
+    });
+    if (sameTenant && this.active === current && verified === requested) {
       return false;
     }
-    const next = { ...selection, namespace: verified.context.defaultNamespace };
-    await this.commitSelection(next, verified, generation);
+    await this.commitSelection({ ...selection, namespace: verified }, profile, generation, signal);
     return true;
+  }
+
+  private async bindProfile(
+    selection: SavedSelection,
+    generation: number,
+    expectedRoute?: string,
+    expectedRevision?: string,
+    signal?: AbortSignal,
+  ): Promise<ActiveProfile> {
+    const target = { name: selection.profileId };
+    const { context, raw } = this.store.reviewTarget(target);
+    if (context.apiUrl !== selection.origin || (expectedRevision !== undefined && raw !== expectedRevision)) {
+      throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+    }
+    const delegatedTenant =
+      selection.tenant.kind === 'managed' && context.delegatedAccess
+        ? await findManagedTenantById(context.apiUrl, context.apiToken, selection.tenant.tenantId, signal)
+        : undefined;
+    if (
+      selection.tenant.kind === 'managed' &&
+      (!delegatedTenant || (expectedRoute && delegatedTenant.routeName !== expectedRoute))
+    ) {
+      throw new ContextError(
+        vscode.l10n.t('The managed tenant route changed or is unavailable. Select the tenant again.'),
+      );
+    }
+    const profile = {
+      context: { ...context, delegatedTenant, defaultNamespace: selection.namespace },
+      raw,
+      selection,
+      assertCurrent: () => {
+        if (this.store.reviewTarget(target).raw !== raw) {
+          throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+        }
+      },
+    };
+    this.assertProfile(profile, generation, signal);
+    return profile;
+  }
+
+  private assertGeneration(generation: number, signal?: AbortSignal): void {
+    signal?.throwIfAborted();
+    if (generation !== this.generation) {
+      throw new ContextError(vscode.l10n.t('Workspace selection changed. Select the scope again.'));
+    }
+  }
+
+  private assertProfile(profile: VerifiedProfile, generation: number, signal?: AbortSignal): void {
+    this.assertGeneration(generation, signal);
+    profile.assertCurrent();
+  }
+
+  private blockNamespace(context: XCSHContext, profile?: ActiveProfile): void {
+    this.active = undefined;
+    this.inherited = undefined;
+    this.pendingNamespace = { context, profile };
+    this.scopeRevision++;
+    this.changed.fire();
+  }
+
+  private async verifyNamespace(
+    context: XCSHContext,
+    namespace: string,
+    assertCurrent: () => void,
+    signal?: AbortSignal,
+    fallback = false,
+    onMissing?: () => void,
+  ): Promise<string> {
+    const deadline = AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]);
+    const client = this.namespaceClient(context, assertCurrent);
+    const exists = async (name: string) => {
+      assertCurrent();
+      try {
+        const actual = await client.readNamespace(name, deadline);
+        await this.verifyManagedRoute(context, deadline);
+        deadline.throwIfAborted();
+        return Boolean(actual);
+      } catch {
+        assertCurrent();
+        throw new ContextError(
+          vscode.l10n.t('Could not verify namespace {0}. Check access or refresh and retry.', name),
+        );
+      } finally {
+        assertCurrent();
+      }
+    };
+    if (!isNamespaceName(namespace)) {
+      throw new ContextError(vscode.l10n.t('Enter a valid exact namespace name.'));
+    }
+    const present = await exists(namespace);
+    assertCurrent();
+    if (present) {
+      return namespace;
+    }
+    onMissing?.();
+    if (fallback && namespace !== 'default') {
+      const hasDefault = await exists('default');
+      assertCurrent();
+      if (hasDefault) {
+        return 'default';
+      }
+    }
+    throw new ContextError(vscode.l10n.t('Namespace {0} was not found. Choose an existing namespace.', namespace));
   }
 
   private async commitSelection(
     selection: SavedSelection,
     verified: VerifiedProfile,
     generation: number,
+    signal?: AbortSignal,
   ): Promise<void> {
     const key = this.key();
+    const historyKey = this.historyKey();
     const operation = this.writes.then(async () => {
       const assertCurrent = () => {
-        if (generation !== this.generation || key !== this.key()) {
-          throw new ContextError(vscode.l10n.t('Workspace selection changed. Select the profile again.'));
-        }
-        verified.assertCurrent();
+        this.assertProfile(verified, generation, signal);
       };
       assertCurrent();
       const prior = this.state?.get<unknown>(key);
-      await this.state?.update(key, selection);
+      const priorHistory = this.state?.get<unknown>(historyKey);
+      const history = this.nextHistory(selection, verified.context.delegatedTenant?.routeName);
       try {
+        await this.state?.update(key, selection);
+        assertCurrent();
+        await this.state?.update(historyKey, history);
         assertCurrent();
       } catch (error) {
-        await this.state?.update(key, prior);
+        if (this.state) {
+          if (isDeepStrictEqual(this.state.get(key), selection)) {
+            await this.state.update(key, prior);
+          }
+          if (isDeepStrictEqual(this.state.get(historyKey), history)) {
+            await this.state.update(historyKey, priorHistory);
+          }
+        }
         throw error;
       }
-      this.active = { ...verified, selection };
+      this.active = { ...verified, context: { ...verified.context, defaultNamespace: selection.namespace }, selection };
+      this.inherited = undefined;
+      this.pendingNamespace = undefined;
       this.selectionRequired = true;
       this.scopeRevision++;
       this.changed.fire();
-      await this.rememberSelection(selection, verified.context.delegatedTenant?.routeName);
     });
     this.writes = operation.catch(() => {});
     await operation;
   }
 
-  private async rememberSelection(selection: SavedSelection, routeName?: string): Promise<void> {
+  private nextHistory(selection: SavedSelection, routeName?: string): VerifiedScopeHistoryEntry[] {
     const entry: VerifiedScopeHistoryEntry = {
       selection,
       routeName,
@@ -350,15 +525,10 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     };
     const scope = (value: VerifiedScopeHistoryEntry) =>
       JSON.stringify([value.selection.profileId, value.selection.tenant]);
-    const history = [entry, ...this.getVerifiedScopeHistory().filter((value) => scope(value) !== scope(entry))].slice(
+    return [entry, ...this.getVerifiedScopeHistory().filter((value) => scope(value) !== scope(entry))].slice(
       0,
       HISTORY_LIMIT,
     );
-    try {
-      await this.state?.update(this.historyKey(), history);
-    } catch {
-      this.logger.warn('context.read.failed');
-    }
   }
 
   async addContext(context: XCSHContext, signal?: AbortSignal): Promise<string> {
@@ -437,29 +607,77 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     );
   }
 
-  async setContextNamespace(name: string, namespace: string, expected?: XCSHContext): Promise<void> {
-    if (!isNamespaceName(namespace)) {
-      throw new ContextError(vscode.l10n.t('Enter a valid namespace name.'));
-    }
-    const activeContext = await this.getActiveContext();
-    if (expected) {
-      this.assertActiveContext(expected);
-    }
-    if (name !== activeContext?.name) {
+  async setContextNamespace(
+    name: string,
+    namespace: string,
+    expected?: XCSHContext,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const context = await this.getNamespaceSelectionContext();
+    if (!context || name !== context.name || (expected && expected !== context)) {
       throw new ContextError(vscode.l10n.t('The active scope changed. Choose the namespace again.'));
     }
-    const active = this.active;
-    if (!active) {
-      this.inheritedNamespace = namespace;
-      this.changed.fire();
+    const generation = ++this.generation;
+    const profile = this.active ?? this.pendingNamespace?.profile;
+    const assertCurrent = () => {
+      this.assertGeneration(generation, signal);
+      profile?.assertCurrent();
+      this.assertNamespaceScope(context);
+    };
+    await this.verifyNamespace(context, namespace, assertCurrent, signal);
+    assertCurrent();
+    if (namespace === context.defaultNamespace && !this.pendingNamespace) {
       return;
     }
-    const selection = { ...active.selection, namespace };
-    await this.commitSelection(
-      selection,
-      { ...active, context: { ...active.context, defaultNamespace: namespace } },
-      ++this.generation,
-    );
+    if (profile) {
+      await this.commitSelection({ ...profile.selection, namespace }, profile, generation, signal);
+    } else {
+      this.inherited = { ...context, defaultNamespace: namespace };
+      this.pendingNamespace = undefined;
+      this.scopeRevision++;
+      this.changed.fire();
+    }
+  }
+
+  async recoverDeletedNamespace(context: XCSHContext): Promise<void> {
+    this.assertActiveContext(context);
+    this.blockNamespace(context, this.active);
+    await this.setContextNamespace(context.name, 'default', context);
+  }
+
+  readNamespaceInventory(context: XCSHContext, signal?: AbortSignal) {
+    return this.namespaceClient(context, () => this.assertNamespaceScope(context)).readNamespaceInventory(signal);
+  }
+
+  assertNamespaceScope(context: XCSHContext): void {
+    const active = this.checkActive()?.context ?? this.inherited;
+    if (active === context) {
+      return;
+    }
+    if (!active && this.pendingNamespace?.context === context) {
+      this.pendingNamespace.profile?.assertCurrent();
+      return;
+    }
+    throw new ContextError(vscode.l10n.t('The active scope changed. Choose the namespace again.'));
+  }
+
+  private namespaceClient(context: XCSHContext, assertCurrent: () => void): XCSHClient {
+    const { apiUrl, apiToken, delegatedTenant } = context;
+    return new XCSHClient(delegatedApiBase(apiUrl, delegatedTenant), new TokenAuthProvider({ apiUrl, apiToken }), {
+      assertCurrent,
+      delegatedTenant,
+      verifyRoute: (signal) => this.verifyManagedRoute(context, signal),
+    });
+  }
+
+  private async verifyManagedRoute(context: XCSHContext, signal?: AbortSignal): Promise<void> {
+    const { apiUrl, apiToken, delegatedTenant } = context;
+    if (delegatedTenant) {
+      const route = await findManagedTenantById(apiUrl, apiToken, delegatedTenant.tenantId, signal);
+      if (route?.routeName !== delegatedTenant.routeName) {
+        throw new ContextError(vscode.l10n.t('The managed tenant route could not be verified.'));
+      }
+    }
   }
 
   async deleteContext(name: string, reviewedRaw?: string): Promise<void> {
@@ -517,16 +735,19 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   }
 
   assertActiveContext(expected: XCSHContext): void {
-    const current = this.checkActive()?.context;
-    if (current ? current !== expected : !isDeepStrictEqual(this.inheritedContext(), expected)) {
+    const current = this.checkActive()?.context ?? this.inherited;
+    if (current !== expected) {
       throw new ContextError(vscode.l10n.t('The active XC scope changed. Refresh and try again.'));
     }
   }
 
-  async getClient(name: string): Promise<XCSHClient> {
+  async getClient(name: string, expected?: XCSHContext): Promise<XCSHClient> {
     const context = await this.getActiveContext();
     if (!context || (context.name !== name && activeContextLocator(context) !== name)) {
       throw new ContextError(vscode.l10n.t('Select the profile in this window before accessing its resources.'));
+    }
+    if (expected) {
+      this.assertActiveContext(expected);
     }
     const active = this.active;
     const assertCurrent = () => this.assertActiveContext(context);
@@ -534,13 +755,15 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return new XCSHClient(apiBase, new TokenAuthProvider({ apiUrl: context.apiUrl, apiToken: context.apiToken }), {
       assertCurrent,
       delegatedTenant: context.delegatedTenant,
-      verifyRoute: async () => {
+      verifyRoute: async (signal) => {
         if (!context.delegatedTenant) {
           return;
         }
         const result = await validateDelegatedNamespaces(context.apiUrl, context.apiToken, context.delegatedTenant, {
           timeoutMs: 5000,
+          signal,
         });
+        signal?.throwIfAborted();
         if (result.status !== 'connected') {
           if (this.active === active) {
             this.active = undefined;

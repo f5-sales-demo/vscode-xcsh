@@ -5,6 +5,8 @@ import type { Resource } from '../api/client';
 import { getFieldConstraints, getMinimumConfigFields } from '../api/resourceTypes';
 import { getQuotaForResourceType, type QuotaItem } from '../api/subscription';
 import type { ContextManager } from '../config/contextManager';
+import type { XCSHContext } from '../config/contextTypes';
+import { prepareResourceMutation } from '../services/resourceMutation';
 import type { XCSHExplorerProvider } from '../tree/xcshExplorer';
 import { showError, showInfo } from '../utils/errors';
 import { getLogger } from '../utils/logger';
@@ -67,8 +69,8 @@ interface WebviewMessage {
  */
 export class HealthcheckFormProvider {
   private panel: vscode.WebviewPanel | undefined;
+  private panelScope: XCSHContext | undefined;
   private initialNamespace: string = 'default';
-  private quotaInfo: QuotaItem | undefined;
 
   constructor(
     private readonly contextManager: ContextManager,
@@ -80,14 +82,19 @@ export class HealthcheckFormProvider {
    * Show the healthcheck creation form
    */
   async show(namespace?: string): Promise<void> {
-    this.initialNamespace = namespace || 'default';
-
-    if (this.panel) {
+    const scope = await this.contextManager.getActiveContext();
+    if (!scope) {
+      showError(vscode.l10n.t('No active context. Configure a context first.'));
+      return;
+    }
+    if (this.panel && this.panelScope === scope && this.initialNamespace === (namespace || scope.defaultNamespace)) {
       this.panel.reveal(vscode.ViewColumn.One);
       return;
     }
+    this.panel?.dispose();
+    this.initialNamespace = namespace || scope.defaultNamespace;
 
-    this.panel = vscode.window.createWebviewPanel(
+    const panel = vscode.window.createWebviewPanel(
       'xcshHealthcheckForm',
       vscode.l10n.t('Create Healthcheck'),
       vscode.ViewColumn.One,
@@ -97,30 +104,37 @@ export class HealthcheckFormProvider {
         localResourceRoots: [], // Toolkit loaded from CDN, no local resources needed
       },
     );
+    this.panel = panel;
+    this.panelScope = scope;
 
-    this.panel.onDidDispose(() => {
-      this.panel = undefined;
+    panel.onDidDispose(() => {
+      if (this.panel === panel) {
+        this.panel = undefined;
+        this.panelScope = undefined;
+      }
     });
 
     // Set up message handler
-    this.panel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
-      await this.handleMessage(message);
+    panel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
+      await this.handleMessage(message, scope, panel);
     });
 
     // Load namespaces and quota info
-    const namespaces = await this.loadNamespaces();
-    this.quotaInfo = await this.loadQuotaInfo();
-    this.panel.webview.html = this.getWebviewContent(namespaces, this.quotaInfo);
+    const namespaces = await this.loadNamespaces(scope);
+    const quota = await this.loadQuotaInfo(scope);
+    if (this.panel === panel) {
+      panel.webview.html = this.getWebviewContent(namespaces, quota);
+    }
   }
 
   /**
    * Handle messages from the webview
    */
-  private async handleMessage(message: WebviewMessage): Promise<void> {
+  private async handleMessage(message: WebviewMessage, scope: XCSHContext, panel: vscode.WebviewPanel): Promise<void> {
     switch (message.command) {
       case 'createHealthcheck':
         if (message.data) {
-          await this.createHealthcheck(message.data);
+          await this.createHealthcheck(message.data, scope, panel);
         }
         break;
       case 'validateField':
@@ -129,7 +143,7 @@ export class HealthcheckFormProvider {
         }
         break;
       case 'cancel':
-        this.panel?.dispose();
+        panel.dispose();
         break;
     }
   }
@@ -137,34 +151,22 @@ export class HealthcheckFormProvider {
   /**
    * Load available namespaces for the dropdown
    */
-  private async loadNamespaces(): Promise<string[]> {
+  private async loadNamespaces(scope: XCSHContext): Promise<string[]> {
     try {
-      const activeContext = await this.contextManager.getActiveContext();
-      if (!activeContext) {
-        return ['default'];
-      }
-
-      const client = await this.contextManager.getClient(activeContext.name);
-      const namespaces = await client.listNamespaces();
-      return namespaces.map((ns) => ns.name);
-    } catch (error) {
-      void error;
+      const inventory = await this.contextManager.readNamespaceInventory(scope, AbortSignal.timeout(5000));
+      return inventory.names;
+    } catch {
       logger.warn('resource.operation.failed');
-      return ['default'];
+      return [scope.defaultNamespace];
     }
   }
 
   /**
    * Load quota information for healthchecks
    */
-  private async loadQuotaInfo(): Promise<QuotaItem | undefined> {
+  private async loadQuotaInfo(scope: XCSHContext): Promise<QuotaItem | undefined> {
     try {
-      const activeContext = await this.contextManager.getActiveContext();
-      if (!activeContext) {
-        return undefined;
-      }
-
-      const client = await this.contextManager.getClient(activeContext.name);
+      const client = await this.contextManager.getClient(scope.name, scope);
       // Try namespace first, fallback to system
       let quota = await getQuotaForResourceType(client, 'healthchecks', this.initialNamespace);
       if (!quota) {
@@ -341,19 +343,19 @@ export class HealthcheckFormProvider {
   /**
    * Create the healthcheck via API
    */
-  private async createHealthcheck(data: HealthcheckFormData): Promise<void> {
+  private async createHealthcheck(
+    data: HealthcheckFormData,
+    scope: XCSHContext,
+    panel: vscode.WebviewPanel,
+  ): Promise<void> {
     try {
-      const activeContext = await this.contextManager.getActiveContext();
-      if (!activeContext) {
-        showError(vscode.l10n.t('No active context. Configure a context first.'));
-        return;
-      }
+      this.contextManager.assertActiveContext(scope);
 
       // Validate form data against field constraints
       const constraintErrors = this.validateConstraints(data);
       if (constraintErrors.length > 0) {
-        if (this.panel) {
-          void this.panel.webview.postMessage({
+        if (this.panel === panel) {
+          void panel.webview.postMessage({
             command: 'createError',
             error: `Validation failed:\n${constraintErrors.join('\n')}`,
           });
@@ -373,24 +375,33 @@ export class HealthcheckFormProvider {
           cancellable: false,
         },
         async () => {
-          const client = await this.contextManager.getClient(activeContext.name);
-          await client.create(data.namespace, 'healthchecks', payload);
+          const review = await prepareResourceMutation(this.contextManager, scope, {
+            action: 'create',
+            collection: '/api/config/namespaces/{namespace}/healthchecks',
+            namespace: data.namespace,
+            name: data.name,
+            body: payload,
+          });
+          await review.commit();
         },
       );
 
       showInfo(vscode.l10n.t('Created healthcheck: {0}', data.name));
       this.explorer.refresh();
-      this.panel?.dispose();
+      if (this.panel === panel) {
+        panel.dispose();
+      }
 
       // Show the describe view for the newly created resource
-      await this.describeProvider.showDescribe(activeContext.name, data.namespace, 'healthchecks', data.name);
+      this.contextManager.assertActiveContext(scope);
+      await this.describeProvider.showDescribe(scope.name, data.namespace, 'healthchecks', data.name);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.error('resource.operation.failed');
 
       // Send error to webview
-      if (this.panel) {
-        void this.panel.webview.postMessage({
+      if (this.panel === panel) {
+        void panel.webview.postMessage({
           command: 'createError',
           error: message,
         });

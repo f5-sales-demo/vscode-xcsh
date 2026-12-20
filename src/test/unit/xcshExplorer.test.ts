@@ -10,11 +10,9 @@ function makeProvider(defaultNamespace: string) {
   const activeContext = { name: 'ctx1', defaultNamespace } as XCSHContext;
   const contextManager = {
     getActiveContext: jest.fn().mockResolvedValue(activeContext),
+    readNamespaceInventory: jest.fn().mockResolvedValue({ names: NAMESPACES }),
   } as never;
-  const client = {
-    listNamespaces: jest.fn().mockResolvedValue(NAMESPACES.map((name) => ({ name, metadata: {} }))),
-  };
-  const clientFactory = jest.fn().mockResolvedValue(client);
+  const clientFactory = jest.fn();
   return new XCSHExplorerProvider(contextManager, clientFactory as never);
 }
 
@@ -72,8 +70,8 @@ describe('XCSHExplorerProvider root items', () => {
     expect(items[2]?.contextValue).toBe('namespace:active');
   });
 
-  it('falls back to the default namespace when the context has none', async () => {
-    const provider = makeProvider('');
+  it('renders the verified default namespace with its selector', async () => {
+    const provider = makeProvider('default');
     const roots = await provider.getChildren();
     const items = roots.map((node) => node.getTreeItem());
 
@@ -82,7 +80,10 @@ describe('XCSHExplorerProvider root items', () => {
   });
 
   it('returns no items when there is no active context', async () => {
-    const contextManager = { getActiveContext: jest.fn().mockResolvedValue(null) } as never;
+    const contextManager = {
+      getActiveContext: jest.fn().mockResolvedValue(null),
+      getNamespaceSelectionContext: jest.fn().mockResolvedValue(null),
+    } as never;
     const provider = new XCSHExplorerProvider(contextManager, jest.fn() as never);
     expect(await provider.getChildren()).toEqual([]);
   });
@@ -97,6 +98,7 @@ describe('XCSHExplorerProvider root items', () => {
   ])('classifies namespace failures and supplies a working recovery command', async (error, title, command, args) => {
     const contextManager = {
       getActiveContext: jest.fn().mockResolvedValue({ ...({ name: 'ctx1' } as XCSHContext) }),
+      readNamespaceInventory: jest.fn().mockRejectedValue(error),
     } as never;
     const provider = new XCSHExplorerProvider(contextManager, jest.fn().mockRejectedValue(error) as never);
 

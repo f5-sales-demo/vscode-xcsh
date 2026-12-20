@@ -156,7 +156,11 @@ export class XCSHClient {
   constructor(
     baseUrl: string,
     authProvider: AuthProvider,
-    private readonly scope?: { assertCurrent(): void; verifyRoute(): Promise<void>; delegatedTenant?: DelegatedTenant },
+    private readonly scope?: {
+      assertCurrent(): void;
+      verifyRoute(signal?: AbortSignal): Promise<void>;
+      delegatedTenant?: DelegatedTenant;
+    },
   ) {
     // Normalize base URL (remove trailing slash)
     this.baseUrl = baseUrl.replace(/\/$/, '');
@@ -443,6 +447,7 @@ export class XCSHClient {
       body: options.body,
       queryParams: options.queryParams,
       timeout: options.timeout,
+      signal: options.signal,
     });
   }
 
@@ -555,17 +560,21 @@ export class XCSHClient {
    * Make an authenticated HTTP request
    */
   private async request<T>(options: RequestOptions): Promise<T> {
+    return (await this.requestWithStatus<T>(options)).body;
+  }
+
+  async requestWithStatus<T>(options: RequestOptions): Promise<{ status: number; body: T }> {
     const response = await this.send(options);
 
     // Handle response
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (!response.body || response.body.trim() === '') {
-        return undefined as T;
+        return { status: response.statusCode, body: undefined as T };
       }
       try {
-        return JSON.parse(response.body) as T;
+        return { status: response.statusCode, body: JSON.parse(response.body) as T };
       } catch {
-        return response.body as unknown as T;
+        return { status: response.statusCode, body: response.body as unknown as T };
       }
     }
 
@@ -617,7 +626,7 @@ export class XCSHClient {
         assertDelegatedRequest(this.baseUrl, safePath.startsWith('/') ? `${this.baseUrl}${safePath}` : safePath);
       }
       this.scope.assertCurrent();
-      await this.scope.verifyRoute();
+      await this.scope.verifyRoute(signal);
       this.scope.assertCurrent();
     }
     signal?.throwIfAborted();

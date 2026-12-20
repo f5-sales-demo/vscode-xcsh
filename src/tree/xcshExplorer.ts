@@ -76,19 +76,22 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
     const activeContext = await this.contextManager.getActiveContext();
 
     if (!activeContext) {
-      return [];
+      return (await this.contextManager.getNamespaceSelectionContext())
+        ? [
+            new ErrorNode(
+              vscode.l10n.t('Choose a verified namespace'),
+              vscode.l10n.t('Select an accessible namespace to resume resource operations.'),
+              'xcsh.selectActiveNamespace',
+            ),
+          ]
+        : [];
     }
 
+    const nodes: XCSHTreeItem[] = [];
     try {
-      const client = await this.clientFactory(activeContext);
-      const namespaces = await client.listNamespaces();
-      const available = new Set(namespaces.map((ns) => ns.name));
-
-      const nodes: XCSHTreeItem[] = [];
-
-      // Always-present built-in root namespaces (system, shared) in canonical order.
+      const inventory = await this.contextManager.readNamespaceInventory(activeContext, AbortSignal.timeout(5000));
       for (const name of ROOT_BUILT_IN_NAMESPACES) {
-        if (available.has(name)) {
+        if (inventory.names.includes(name)) {
           nodes.push(
             new NamespaceNode(
               { name, profileName: activeContextLocator(activeContext), isBuiltIn: true },
@@ -98,24 +101,26 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
           );
         }
       }
-
-      // Single selectable/active tenant namespace (default, or a custom namespace).
-      // Switching is handled by the inline action on this node (xcsh.selectActiveNamespace).
-      const activeNamespace = activeContext.defaultNamespace || 'default';
-      nodes.push(
-        new NamespaceNode(
-          { name: activeNamespace, profileName: activeContextLocator(activeContext), isActiveSelector: true },
-          this.clientFactory,
-          this.contextManager,
-        ),
-      );
-
-      return nodes;
     } catch (error) {
       this.logger.error('resource.operation.failed');
       const failure = classifyExplorerError(error, activeContext.name);
-      return [new ErrorNode(failure.title, failure.message, failure.command, failure.commandArguments)];
+      nodes.push(new ErrorNode(failure.title, failure.message, failure.command, failure.commandArguments));
     }
+    if ((await this.contextManager.getActiveContext()) !== activeContext) {
+      return [];
+    }
+    nodes.push(
+      new NamespaceNode(
+        {
+          name: activeContext.defaultNamespace,
+          profileName: activeContextLocator(activeContext),
+          isActiveSelector: true,
+        },
+        this.clientFactory,
+        this.contextManager,
+      ),
+    );
+    return nodes;
   }
 }
 

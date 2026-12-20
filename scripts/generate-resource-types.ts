@@ -13,6 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { writeConstantsFile } from './generators/constants-generator';
 import { generateDomainCategoriesFile } from './generators/domain-category-generator';
+import { writeMutationCatalog } from './generators/mutation-catalog-generator';
 import { writeNamespaceProfilesFile } from './generators/namespace-profiles-generator';
 import {
   generateResourceTypesFromDomainFiles,
@@ -167,6 +168,8 @@ function main(): void {
   // the describe/view panel's spec-driven rendering.
   console.log('\nPhase 1c: Generating resource view layouts...');
   writeViewLayoutsFile(specs, VIEW_LAYOUTS_OUTPUT);
+
+  writeMutationCatalog(DOMAIN_DIR, path.join(GENERATED_DIR, 'mutationCatalog.ts'), specs);
 
   // Generate constants file
   console.log('\nPhase 2: Generating constants file...');

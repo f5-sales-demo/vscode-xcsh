@@ -1,8 +1,10 @@
+import { ContextError } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import type { XCSHClient } from '../api/client';
 import type { ContextManager } from '../config/contextManager';
-import { normalizeApiUrl } from '../config/contextTypes';
+import { activeContextLocator, normalizeApiUrl } from '../config/contextTypes';
 import { XCSHApiError } from '../utils/errors';
 import { getKindResolver } from '../xcsh/specBridge';
+import { prepareResourceMutation, type ReviewedResourceMutation } from './resourceMutation';
 
 const piResourceManagement = require('@f5-sales-demo/pi-resource-management') as {
   ResourceClient: new (options: ResourceClientOptions) => ResourceClientInstance;
@@ -90,7 +92,7 @@ interface ResourceDiff {
 }
 
 interface OperationResult {
-  status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'error' | 'dry-run';
+  status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'error' | 'cancelled';
   resource?: Record<string, unknown>;
   diff?: ResourceDiff;
   error?: { kind: string; message: string; httpStatus?: number };
@@ -100,20 +102,9 @@ interface OperationResult {
   action?: 'create' | 'update';
 }
 
+type ManifestApproval = (action: ReviewedResourceMutation['action'], namespace: string) => Promise<boolean>;
+
 interface ResourceClientInstance {
-  apply(
-    manifest: ResourceManifest,
-    resolved: ResolvedKind,
-    namespaceOverride?: string,
-    dryRun?: 'client' | 'server',
-  ): Promise<OperationResult>;
-  create(
-    manifest: ResourceManifest,
-    resolved: ResolvedKind,
-    namespaceOverride?: string,
-    dryRun?: 'client' | 'server',
-  ): Promise<OperationResult>;
-  delete(kind: string, name: string, resolved: ResolvedKind, namespaceOverride?: string): Promise<OperationResult>;
   get(
     resolved: ResolvedKind,
     name?: string,
@@ -294,46 +285,67 @@ export class ResourceService {
     return { manifests, contents };
   }
 
-  async applyManifest(contextName: string, content: string, namespaceOverride?: string): Promise<OperationResult> {
-    const resourceClient = await this.getResourceClient(contextName);
-    const resolver = getKindResolver();
-    const manifests = piResourceManagement.parseManifests(parseContentToObjects(content), 'vscode');
-
-    const manifest = manifests[0];
-    if (!manifest) {
-      return { status: 'error', error: { kind: 'validation', message: 'No valid manifests found in file' } };
-    }
-
-    const resolved = resolver.resolveKind(manifest.kind) as ResolvedKind;
-    return resourceClient.apply(manifest, resolved, namespaceOverride);
+  async applyManifest(contextName: string, content: string, namespaceOverride?: string, approve?: ManifestApproval) {
+    return this.mutateManifest('apply', contextName, content, namespaceOverride, approve);
   }
 
-  async createManifest(contextName: string, content: string, namespaceOverride?: string): Promise<OperationResult> {
-    const resourceClient = await this.getResourceClient(contextName);
-    const resolver = getKindResolver();
-    const manifests = piResourceManagement.parseManifests(parseContentToObjects(content), 'vscode');
+  async createManifest(contextName: string, content: string, namespaceOverride?: string, approve?: ManifestApproval) {
+    return this.mutateManifest('create', contextName, content, namespaceOverride, approve);
+  }
 
-    const manifest = manifests[0];
+  async deleteFromManifest(
+    contextName: string,
+    content: string,
+    namespaceOverride?: string,
+    approve?: ManifestApproval,
+  ) {
+    return this.mutateManifest('delete', contextName, content, namespaceOverride, approve);
+  }
+
+  private async mutateManifest(
+    action: 'apply' | 'create' | 'delete',
+    contextName: string,
+    content: string,
+    namespaceOverride?: string,
+    approve?: ManifestApproval,
+  ): Promise<OperationResult> {
+    const [manifest] = piResourceManagement.parseManifests(parseContentToObjects(content), 'vscode');
     if (!manifest) {
       return { status: 'error', error: { kind: 'validation', message: 'No valid manifests found in file' } };
     }
-
-    const resolved = resolver.resolveKind(manifest.kind) as ResolvedKind;
-    const namespace = namespaceOverride ?? manifest.metadata.namespace;
-
-    const existing = await resourceClient.get(resolved, manifest.metadata.name, namespace);
-    if (existing.resource) {
+    const context = await this.#contextManager.getActiveContext();
+    if (!context || (context.name !== contextName && activeContextLocator(context) !== contextName)) {
       return {
         status: 'error',
-        error: {
-          kind: 'conflict',
-          message: `"${manifest.metadata.name}" already exists. Use xcsh: Apply to update.`,
-          httpStatus: 409,
-        },
+        error: { kind: 'scope', message: 'Select the profile before accessing its resources.' },
       };
     }
-
-    return resourceClient.create(manifest, resolved, namespaceOverride);
+    const resolved = getKindResolver().resolveKind(manifest.kind) as ResolvedKind;
+    const namespace = namespaceOverride ?? manifest.metadata.namespace ?? context.defaultNamespace;
+    try {
+      const review = await prepareResourceMutation(this.#contextManager, context, {
+        action,
+        collection: resolved.paths.get.replace(/\/\{name\}$/, ''),
+        namespace,
+        name: manifest.metadata.name,
+        body: { ...manifest.rawObject, metadata: { ...manifest.metadata, namespace }, spec: manifest.spec },
+      });
+      if (!review.alreadyAbsent && approve && !(await approve(review.action, namespace))) {
+        return { status: 'cancelled' };
+      }
+      return { status: await review.commit(), kind: manifest.kind, name: manifest.metadata.name };
+    } catch (error) {
+      if (error instanceof XCSHApiError) {
+        return {
+          status: 'error',
+          error: { kind: 'api', message: error.userFriendlyMessage, httpStatus: error.statusCode },
+        };
+      }
+      if (error instanceof ContextError) {
+        return { status: 'error', error: { kind: 'verification', message: error.message } };
+      }
+      throw error;
+    }
   }
 
   async diffManifest(
@@ -369,21 +381,6 @@ export class ResourceService {
     }
 
     return { diff: result.diff, isNew: result.isNew, remoteContent };
-  }
-
-  async deleteFromManifest(contextName: string, content: string, namespaceOverride?: string): Promise<OperationResult> {
-    const resourceClient = await this.getResourceClient(contextName);
-    const resolver = getKindResolver();
-    const manifests = piResourceManagement.parseManifests(parseContentToObjects(content), 'vscode');
-
-    const manifest = manifests[0];
-    if (!manifest) {
-      return { status: 'error', error: { kind: 'validation', message: 'No valid manifests found in file' } };
-    }
-
-    const resolved = resolver.resolveKind(manifest.kind) as ResolvedKind;
-    const namespace = namespaceOverride ?? manifest.metadata.namespace;
-    return resourceClient.delete(manifest.kind, manifest.metadata.name, resolved, namespace);
   }
 
   formatDiff(diff: ResourceDiff): string {
