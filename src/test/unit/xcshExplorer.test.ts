@@ -71,7 +71,7 @@ describe('XCSHExplorerProvider root items', () => {
       const [recovery, activeNamespace] = await provider.getChildren();
       expect(recovery?.getTreeItem()).toMatchObject({
         label: 'target',
-        description: 'Select namespace',
+        tooltip: 'Select a namespace for target',
         collapsibleState: vscode.TreeItemCollapsibleState.Expanded,
       });
       expect(recovery?.getTreeItem().command).toBeUndefined();

@@ -127,8 +127,9 @@ class PendingNamespaceNode implements XCSHTreeItem {
     const tenant = this.context.delegatedTenant?.routeName ?? connection;
     const item = new vscode.TreeItem(tenant, vscode.TreeItemCollapsibleState.Expanded);
     item.iconPath = new vscode.ThemeIcon('organization');
-    item.description = vscode.l10n.t('Select namespace');
-    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', tenant, connection) : tenant;
+    item.tooltip = this.context.delegatedTenant
+      ? vscode.l10n.t('Select a namespace for {0} via {1}', tenant, connection)
+      : vscode.l10n.t('Select a namespace for {0}', tenant);
     return item;
   }
 
