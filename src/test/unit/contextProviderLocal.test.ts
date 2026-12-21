@@ -30,6 +30,7 @@ async function scenario(active: XCSHContext | null = managed) {
   const view = { webview, onDidDispose: jest.fn() };
   const reports = {
     showPlan: jest.fn().mockResolvedValue(undefined),
+    showPlatformHealth: jest.fn().mockResolvedValue(undefined),
     showQuotas: jest.fn().mockResolvedValue(undefined),
   };
   new ContextSelectorProvider(manager as unknown as ContextManager, reports).resolveWebviewView(
@@ -70,29 +71,40 @@ test('only an available connection invokes activation and cancellation restores 
 });
 
 test.each([null, { ...a, name: 'environment' }])(
-  'Subscription and Quotas stay hidden without a selected profile (%#)',
+  'context reports stay hidden without a selected profile (%#)',
   async (active) => {
     const { receive, state, reports } = await scenario(active);
     expect(state()).toMatchObject({ hasReports: false });
     receive('plan', undefined, state()?.revision);
+    receive('health', undefined, state()?.revision);
     receive('quotas', undefined, state()?.revision);
     expect(reports.showPlan).not.toHaveBeenCalled();
+    expect(reports.showPlatformHealth).not.toHaveBeenCalled();
     expect(reports.showQuotas).not.toHaveBeenCalled();
   },
 );
 
 test('report actions use the displayed verified tenant and reject events from a stale selector', async () => {
   const { manager, receive, changed, state, reports } = await scenario();
-  expect(state()).toMatchObject({ hasReports: true, plan: 'Subscription', quotas: 'Quotas' });
+  expect(state()).toMatchObject({
+    hasReports: true,
+    plan: 'Subscription',
+    health: 'Platform Health',
+    quotas: 'Quotas',
+  });
   const revision = state()?.revision;
   receive('plan', undefined, revision);
   expect(reports.showPlan).toHaveBeenCalledWith(managed);
   const anotherTenant = { ...managed, delegatedTenant: { tenantId: 'managed-2', routeName: 'managed-other' } };
   manager.getActiveContext.mockResolvedValue(anotherTenant);
   changed();
+  receive('health', undefined, revision);
+  expect(reports.showPlatformHealth).not.toHaveBeenCalled();
   receive('quotas', undefined, revision);
   expect(reports.showQuotas).not.toHaveBeenCalled();
   await new Promise(setImmediate);
+  receive('health', undefined, state()?.revision);
+  expect(reports.showPlatformHealth).toHaveBeenCalledWith(anotherTenant);
   receive('quotas', undefined, state()?.revision);
   expect(reports.showQuotas).toHaveBeenCalledWith(anotherTenant);
 });

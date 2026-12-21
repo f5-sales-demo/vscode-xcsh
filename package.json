@@ -234,11 +234,6 @@
           "name": "%view.explorer.name%",
           "contextualTitle": "%view.explorer.contextualTitle%",
           "when": "xcsh.hasActiveContext || xcsh.hasPendingNamespace"
-        },
-        {
-          "id": "xcsh.cloudStatus",
-          "name": "%view.cloudStatus.name%",
-          "contextualTitle": "%view.cloudStatus.contextualTitle%"
         }
       ]
     },
@@ -643,21 +638,6 @@
           "group": "navigation@2"
         },
         {
-          "command": "xcsh.cloudStatus.refresh",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@1"
-        },
-        {
-          "command": "xcsh.cloudStatus.openDashboard",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@2"
-        },
-        {
-          "command": "xcsh.cloudStatus.openExternal",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@3"
-        },
-        {
           "command": "xcsh.migrateLegacyContext",
           "when": "view == xcsh.profiles",
           "group": "1_profile@6"
@@ -870,6 +850,34 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "xcsh.cloudStatus.openDashboard",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.refresh",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.openExternal",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewMaintenance",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewIncident",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewComponent",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewPoP",
+          "when": "false"
+        },
         {
           "command": "xcsh.showPlan",
           "when": "xcsh.hasSelectedContext"

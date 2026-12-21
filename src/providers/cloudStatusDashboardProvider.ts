@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 /**
- * Cloud Status Dashboard WebView Provider
- * Displays detailed F5 Cloud Status information in a WebView panel
+ * Platform Health report backed by the public F5 status service.
  */
 
 import * as vscode from 'vscode';
@@ -15,83 +14,143 @@ import {
   getIncidentStatusText,
   getStatusDisplayText,
   type Incident,
+  isPoP,
   type ScheduledMaintenance,
   type SummaryResponse,
 } from '../api/cloudStatus';
 import { geocodeLocation } from '../api/geocoder';
 import { type Coordinates, formatCoordinates, getPopCoordinates } from '../api/popCoordinates';
 import type { ContextManager } from '../config/contextManager';
+import { activeContextLocator, type XCSHContext } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
 import { escapeHtml, getNonce, getWebviewBaseStyles } from '../utils/panelBaseStyles';
 import { getToolbarIconSvg } from '../utils/xcshIcons';
 
-/**
- * WebView provider for Cloud Status Dashboard
- */
-export class CloudStatusDashboardProvider {
-  private panel: vscode.WebviewPanel | undefined;
-  private readonly client: CloudStatusClient;
-  private readonly contextManager: ContextManager;
+function sameTenant(a: XCSHContext, b: XCSHContext): boolean {
+  return (
+    activeContextLocator(a) === activeContextLocator(b) && a.delegatedTenant?.routeName === b.delegatedTenant?.routeName
+  );
+}
 
-  constructor(contextManager: ContextManager) {
-    this.client = new CloudStatusClient();
-    this.contextManager = contextManager;
+export class CloudStatusDashboardProvider implements vscode.Disposable {
+  private panel?: vscode.WebviewPanel;
+  private scope?: XCSHContext;
+  private summary?: SummaryResponse;
+  private revision = 0;
+  private readonly client = new CloudStatusClient();
+  private readonly selectionListener: vscode.Disposable;
+
+  constructor(private readonly contextManager: ContextManager) {
+    this.selectionListener = contextManager.onDidChangeContext(() => void this.updateScope());
   }
 
-  /**
-   * Show or reveal the dashboard panel
-   */
-  async showDashboard(): Promise<void> {
-    if (this.panel) {
+  async showDashboard(expected?: XCSHContext): Promise<void> {
+    const active = await this.contextManager.getActiveContext();
+    if (!active || !this.contextManager.isSessionActivated() || (expected && active !== expected)) {
+      return;
+    }
+    if (this.panel && this.scope && sameTenant(this.scope, active)) {
+      this.scope = active;
       this.panel.reveal(vscode.ViewColumn.One);
       await this.refresh();
       return;
     }
 
-    this.panel = vscode.window.createWebviewPanel(
+    this.panel?.dispose();
+    const panel = vscode.window.createWebviewPanel(
       'cloudStatusDashboard',
-      vscode.l10n.t('xcsh Cloud Status'),
+      vscode.l10n.t('Platform Health'),
       vscode.ViewColumn.One,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [],
-      },
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
     );
+    this.panel = panel;
+    this.scope = active;
 
-    this.panel.onDidDispose(() => {
-      this.panel = undefined;
+    panel.onDidDispose(() => {
+      if (this.panel === panel) {
+        this.panel = undefined;
+        this.scope = undefined;
+        this.summary = undefined;
+      }
     });
-
-    this.panel.webview.onDidReceiveMessage(async (message: { command: string }) => {
-      switch (message.command) {
-        case 'refresh':
-          await this.refresh();
-          break;
-        case 'openExternal':
-          await vscode.env.openExternal(vscode.Uri.parse('https://www.f5cloudstatus.com'));
-          break;
+    panel.webview.onDidReceiveMessage(async (value: unknown) => {
+      if (this.panel !== panel || !value || typeof value !== 'object' || !this.contextManager.isSessionActivated()) {
+        return;
+      }
+      const { command, kind, id } = value as Record<string, unknown>;
+      if (command === 'refresh') {
+        await this.refresh();
+      } else if (command === 'openExternal') {
+        await vscode.env.openExternal(vscode.Uri.parse('https://www.f5cloudstatus.com'));
+      } else if (command === 'details' && typeof id === 'string') {
+        await this.openDetails(kind, id);
       }
     });
 
     await this.refresh();
   }
 
-  /**
-   * Refresh the dashboard content
-   */
-  async refresh(): Promise<void> {
-    if (!this.panel) {
+  private async updateScope(): Promise<void> {
+    const { panel, scope } = this;
+    if (!panel || !scope) {
       return;
     }
+    const active = await this.contextManager.getActiveContext();
+    if (this.panel !== panel || this.scope !== scope) {
+      return;
+    }
+    if (active && this.contextManager.isSessionActivated() && sameTenant(scope, active)) {
+      this.scope = active;
+    } else {
+      panel.dispose();
+    }
+  }
 
+  async refresh(): Promise<void> {
+    const { panel } = this;
+    if (!panel || !this.contextManager.isSessionActivated()) {
+      return;
+    }
+    const revision = ++this.revision;
+    const isCurrent = () =>
+      this.panel === panel && this.revision === revision && this.contextManager.isSessionActivated();
     try {
       this.client.clearCache();
       const summary = await this.client.getSummary();
-      this.panel.webview.html = this.getWebviewContent(summary);
+      if (isCurrent()) {
+        this.summary = summary;
+        panel.webview.html = this.getWebviewContent(summary);
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load status';
-      this.panel.webview.html = this.getErrorContent(message);
+      if (isCurrent()) {
+        this.summary = undefined;
+        const message = error instanceof Error ? error.message : vscode.l10n.t('Failed to load platform status');
+        panel.webview.html = this.getErrorContent(message);
+      }
+    }
+  }
+
+  private async openDetails(kind: unknown, id: string): Promise<void> {
+    const { scope, summary } = this;
+    const active = await this.contextManager.getActiveContext();
+    if (!summary || summary !== this.summary || !scope || !active || !sameTenant(scope, active)) {
+      return;
+    }
+    if (kind === 'component') {
+      const component = summary.components.find((item) => item.id === id && !item.group);
+      if (component) {
+        await (isPoP(component) ? this.showPoPDetails(component, active) : this.showComponentDetails(component));
+      }
+    } else if (kind === 'incident') {
+      const incident = summary.incidents.find((item) => item.id === id);
+      if (incident) {
+        this.showIncidentDetails(incident);
+      }
+    } else if (kind === 'maintenance') {
+      const maintenance = summary.scheduled_maintenances.find((item) => item.id === id);
+      if (maintenance) {
+        this.showMaintenanceDetails(maintenance);
+      }
     }
   }
 
@@ -245,7 +304,7 @@ export class CloudStatusDashboardProvider {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${cspSource};">
-  <title>${vscode.l10n.t('xcsh Cloud Status')}</title>
+  <title>${vscode.l10n.t('Platform Health')}</title>
   <style>${this.getStyles()}</style>
 </head>
 <body>
@@ -253,7 +312,7 @@ export class CloudStatusDashboardProvider {
   <div class="toolbar">
     <div class="toolbar-left">
       ${getToolbarIconSvg('observability')}
-      <span class="title">${vscode.l10n.t('Cloud Status Dashboard')}</span>
+      <span class="title">${vscode.l10n.t('Platform Health')}</span>
     </div>
     <div class="toolbar-right">
       <button class="btn btn-secondary" id="openExternal">
@@ -337,7 +396,7 @@ export class CloudStatusDashboardProvider {
     return `
       <div class="component ${statusClass}">
         <span class="component-indicator"></span>
-        <span class="component-name">${escapeHtml(component.name)}</span>
+        <button type="button" class="component-name detail-link" data-health-detail="component" data-detail-id="${escapeHtml(component.id)}">${escapeHtml(component.name)}</button>
         <span class="component-status">${getStatusDisplayText(component.status)}</span>
       </div>
     `;
@@ -367,7 +426,7 @@ export class CloudStatusDashboardProvider {
           ${affectedComponents ? `<div class="affected"><strong>${vscode.l10n.t('Affected:')}</strong> ${escapeHtml(affectedComponents)}</div>` : ''}
           ${latestUpdate ? `<div class="latest-update"><strong>${vscode.l10n.t('Latest Update:')}</strong> ${escapeHtml(latestUpdate.body)}</div>` : ''}
         </div>
-        <a href="${incident.shortlink}" class="incident-link" target="_blank">${vscode.l10n.t('View Details')}</a>
+        <button type="button" class="incident-link detail-link" data-health-detail="incident" data-detail-id="${escapeHtml(incident.id)}">${vscode.l10n.t('View Details')}</button>
       </div>
     `;
   }
@@ -393,7 +452,7 @@ export class CloudStatusDashboardProvider {
           </div>
           ${affectedComponents ? `<div class="affected"><strong>${vscode.l10n.t('Affected:')}</strong> ${escapeHtml(affectedComponents)}</div>` : ''}
         </div>
-        <a href="${maintenance.shortlink}" class="maintenance-link" target="_blank">${vscode.l10n.t('View Details')}</a>
+        <button type="button" class="maintenance-link detail-link" data-health-detail="maintenance" data-detail-id="${escapeHtml(maintenance.id)}">${vscode.l10n.t('View Details')}</button>
       </div>
     `;
   }
@@ -410,14 +469,14 @@ export class CloudStatusDashboardProvider {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${cspSource};">
-  <title>${vscode.l10n.t('xcsh Cloud Status')} - ${vscode.l10n.t('Error')}</title>
+  <title>${vscode.l10n.t('Platform Health')} - ${vscode.l10n.t('Error')}</title>
   <style>${this.getStyles()}</style>
 </head>
 <body>
   <div class="toolbar">
     <div class="toolbar-left">
       ${getToolbarIconSvg('observability')}
-      <span class="title">${vscode.l10n.t('Cloud Status Dashboard')}</span>
+      <span class="title">${vscode.l10n.t('Platform Health')}</span>
     </div>
     <div class="toolbar-right">
       <button class="btn btn-primary" id="refresh">
@@ -712,6 +771,18 @@ export class CloudStatusDashboardProvider {
       border-radius: 4px;
     }
 
+    .detail-link {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      text-align: start;
+      font: inherit;
+      color: var(--vscode-textLink-foreground);
+      cursor: pointer;
+    }
+
+    .detail-link:hover { text-decoration: underline; }
+
     .incident-link, .maintenance-link {
       display: inline-block;
       margin-top: 12px;
@@ -799,6 +870,12 @@ export class CloudStatusDashboardProvider {
       document.getElementById('openExternal')?.addEventListener('click', () => {
         vscode.postMessage({ command: 'openExternal' });
       });
+
+      for (const button of document.querySelectorAll('[data-health-detail]')) {
+        button.addEventListener('click', () => vscode.postMessage({
+          command: 'details', kind: button.dataset.healthDetail, id: button.dataset.detailId
+        }));
+      }
 
       // Component group expand/collapse
       document.querySelectorAll('.group-header').forEach(header => {
@@ -1579,7 +1656,8 @@ export class CloudStatusDashboardProvider {
   /**
    * Show PoP (Regional Edge) details in a WebView panel
    */
-  async showPoPDetails(component: Component): Promise<void> {
+  async showPoPDetails(component: Component, scope?: XCSHContext): Promise<void> {
+    const activeContext = scope ?? (await this.contextManager.getActiveContext());
     const panel = vscode.window.createWebviewPanel('popDetails', `PoP: ${component.name}`, vscode.ViewColumn.One, {
       enableScripts: true,
       retainContextWhenHidden: false,
@@ -1595,11 +1673,9 @@ export class CloudStatusDashboardProvider {
     // Try to fetch Regional Edge data from XC API if authenticated
     // Note: F5-managed Regional Edge sites are visible in LIST but coordinates are not accessible
     let xcSite: Site | null = null;
-    const activeContext = await this.contextManager.getActiveContext();
-
     if (activeContext && siteCode) {
       try {
-        const xcClient = await this.contextManager.getClient(activeContext.name);
+        const xcClient = await this.contextManager.getClient(activeContext.name, activeContext);
         if (xcClient) {
           xcSite = (await xcClient.findRegionalEdgeBySiteCode(siteCode)) || null;
         }
@@ -2041,6 +2117,7 @@ export class CloudStatusDashboardProvider {
    * Dispose of the panel
    */
   dispose(): void {
+    this.selectionListener.dispose();
     this.panel?.dispose();
   }
 }

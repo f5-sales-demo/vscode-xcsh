@@ -11,7 +11,9 @@ import type { SubscriptionDashboardProvider } from './subscriptionDashboardProvi
 export class ContextSelectorProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly manager: ContextManager,
-    private readonly reports: Pick<SubscriptionDashboardProvider, 'showPlan' | 'showQuotas'>,
+    private readonly reports: Pick<SubscriptionDashboardProvider, 'showPlan' | 'showQuotas'> & {
+      showPlatformHealth(scope: XCSHContext): Promise<void>;
+    },
   ) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -55,6 +57,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
         hasReports: Boolean(reportContext),
         reportLabel: vscode.l10n.t('Reports for the selected context'),
         plan: vscode.l10n.t('Subscription'),
+        health: vscode.l10n.t('Platform Health'),
         quotas: vscode.l10n.t('Quotas'),
         pending,
         label: vscode.l10n.t('Workspace context'),
@@ -84,8 +87,14 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
             await refresh();
           }
         }, 'Set active context');
-      } else if ((type === 'plan' || type === 'quotas') && !pending && reportContext && renderedRevision === revision) {
-        void (type === 'plan' ? this.reports.showPlan(reportContext) : this.reports.showQuotas(reportContext));
+      } else if (!pending && reportContext && renderedRevision === revision) {
+        if (type === 'plan') {
+          void this.reports.showPlan(reportContext);
+        } else if (type === 'health') {
+          void this.reports.showPlatformHealth(reportContext);
+        } else if (type === 'quotas') {
+          void this.reports.showQuotas(reportContext);
+        }
       }
     });
     const changes = this.manager.onDidChangeContext(() => void refresh());
@@ -161,6 +170,7 @@ function selectorHtml(nonce: string): string {
   <p id="status" role="status"></p>
   <div id="reports" role="group" hidden>
     <button id="plan" type="button"></button>
+    <button id="health" type="button"></button>
     <button id="quotas" type="button"></button>
   </div>
 <script nonce="${nonce}">
@@ -169,11 +179,12 @@ function selectorHtml(nonce: string): string {
   const status = document.getElementById('status');
   const reports = document.getElementById('reports');
   const plan = document.getElementById('plan');
+  const health = document.getElementById('health');
   const quotas = document.getElementById('quotas');
   let revision;
   select.addEventListener('change', () => {
     select.disabled = true;
-    plan.disabled = quotas.disabled = true;
+    plan.disabled = health.disabled = quotas.disabled = true;
     vscode.postMessage({ type: 'select', profileId: select.value });
   });
   window.addEventListener('message', ({ data }) => {
@@ -188,10 +199,12 @@ function selectorHtml(nonce: string): string {
     reports.hidden = !data.hasReports;
     reports.setAttribute('aria-label', data.reportLabel);
     plan.textContent = data.plan;
+    health.textContent = data.health;
     quotas.textContent = data.quotas;
-    plan.disabled = quotas.disabled = data.pending;
+    plan.disabled = health.disabled = quotas.disabled = data.pending;
   });
   plan.addEventListener('click', () => vscode.postMessage({ type: 'plan', revision }));
+  health.addEventListener('click', () => vscode.postMessage({ type: 'health', revision }));
   quotas.addEventListener('click', () => vscode.postMessage({ type: 'quotas', revision }));
   vscode.postMessage({ type: 'ready' });
 </script>

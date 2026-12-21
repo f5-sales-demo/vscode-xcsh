@@ -15,7 +15,7 @@ The **F5 Distributed Cloud Tools** extension provides configuration settings und
 | `xcsh.defaultNamespace` | `string` | `"default"` | String | Default namespace used when no namespace is specified in an active context or command. |
 | `xcsh.confirmDelete` | `boolean` | `true` | `true`, `false` | Whether to display a confirmation modal dialog before deleting resources from your tenant. |
 | `xcsh.deleteConfirmationLevel` | `string` | `"always"` | `"always"`, `"high-only"`, `"never"` | Fine-grained threshold for deletion prompts (`high-only` prompts only for destructive security/infrastructure resources). |
-| `xcsh.autoRefreshInterval` | `number` | `0` | Integer (`>= 0`) | Background polling interval in seconds for Cloud Status and Explorer views. `0` disables auto-refresh. |
+| `xcsh.autoRefreshInterval` | `number` | `0` | Integer (`>= 0`) | Background polling interval in seconds for supported views. `0` disables auto-refresh. |
 | `xcsh.viewMode` | `string` | `"console"` | `"console"`, `"full"` | Resource tree display mode. `"console"` shows curated common resources; `"full"` exposes all 236+ OpenAPI types. |
 | `xcsh.showPreviewApis` | `boolean` | `true` | `true`, `false` | Whether to display early-access and preview API resource types in the Explorer tree. |
 | `xcsh.instructionFiles` | `array` | `[]` | Array of file paths | Workspace file paths containing custom instructions and context injected into agent prompts. |

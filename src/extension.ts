@@ -27,7 +27,6 @@ import { XCSHSchemaProvider } from './providers/xcshSchemaProvider';
 import { XCSHViewProvider } from './providers/xcshViewProvider';
 import { registerYamlSchemaContributor } from './providers/yamlSchemaContributor';
 import { getSchemaRegistry } from './schema/schemaRegistry';
-import { CloudStatusProvider } from './tree/cloudStatusProvider';
 import { XCSHExplorerProvider } from './tree/xcshExplorer';
 import { getLogger, type Logger } from './utils/logger';
 import { ManifestDetector } from './utils/manifestDetector';
@@ -53,8 +52,8 @@ export function activate(context: vscode.ExtensionContext): void {
       contextManager.initFileWatcher(workspaceFolder());
     }),
   );
-  const cloudStatusProvider = new CloudStatusProvider();
   const cloudStatusDashboardProvider = new CloudStatusDashboardProvider(contextManager);
+  context.subscriptions.push(cloudStatusDashboardProvider);
 
   const updateContextViews = async () => {
     const [active, pending] = await Promise.all([
@@ -200,15 +199,13 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(
       'xcsh.profiles',
-      new ContextSelectorProvider(contextManager, subscriptionDashboardProvider),
+      new ContextSelectorProvider(contextManager, {
+        showPlan: (scope) => subscriptionDashboardProvider.showPlan(scope),
+        showPlatformHealth: (scope) => cloudStatusDashboardProvider.showDashboard(scope),
+        showQuotas: (scope) => subscriptionDashboardProvider.showQuotas(scope),
+      }),
     ),
   );
-
-  const cloudStatusView = vscode.window.createTreeView('xcsh.cloudStatus', {
-    treeDataProvider: cloudStatusProvider,
-    showCollapseAll: true,
-    canSelectMany: false,
-  });
 
   // Register refresh command
   context.subscriptions.push(
@@ -243,7 +240,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(manifestDetector);
 
   // Register cloud status commands
-  registerCloudStatusCommands(context, cloudStatusProvider, cloudStatusDashboardProvider);
+  registerCloudStatusCommands(context, cloudStatusDashboardProvider);
 
   // Register healthcheck form provider
   const healthcheckFormProvider = new HealthcheckFormProvider(contextManager, explorerProvider, describeProvider);
@@ -282,7 +279,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register views
   context.subscriptions.push(explorerView);
-  context.subscriptions.push(cloudStatusView);
 
   // Ensure the Resources view is the default focused view on initial activation
   vscode.commands.executeCommand('xcsh.explorer.focus').then(
