@@ -2,7 +2,7 @@
   "name": "xcsh",
   "displayName": "xcsh",
   "description": "Agentic Platform Shell",
-  "version": "10.2612.20202913",
+  "version": "10.2612.21173008",
   "publisher": "f5-sales-demo",
   "license": "Apache-2.0",
   "repository": {
@@ -186,12 +186,12 @@
       "activitybar": [
         {
           "id": "xcsh-explorer",
-          "title": "\uFFA0xcsh",
+          "title": "ﾠxcsh",
           "icon": "resources/f5-activitybar.svg"
         },
         {
           "id": "xcsh-panel",
-          "title": "\uFFA0xcsh",
+          "title": "ﾠxcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }
@@ -199,7 +199,7 @@
       "secondarySidebar": [
         {
           "id": "xcsh-panel-secondary",
-          "title": "\uFFA0xcsh",
+          "title": "ﾠxcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "!xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }
