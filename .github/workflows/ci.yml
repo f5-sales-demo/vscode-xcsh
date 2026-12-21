@@ -496,7 +496,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Keep the native macOS suite available when the hosted ARM64 pool is constrained.
+        os: [macos-15-intel, windows-latest]
 
     steps:
       - name: Checkout repository

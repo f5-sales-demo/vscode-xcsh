@@ -3,19 +3,54 @@ title: Configure F5 XC connections
 description: Save, verify, and restore F5 Distributed Cloud connections in VS Code and Kiro.
 ---
 
-Open the **Contexts** view and choose **Add Context**. Enter the operating
+Open the **Contexts** view and choose **Create Profile**. Enter the operating
 tenant’s HTTPS URL and API token. xcsh verifies the connection and saves it
 under a UUID in `~/.config/xcsh/contexts/`, or
 `$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
 profiles. Keep the profile files private.
 
-Select a profile to verify and apply it in the current workspace. For a
-Delegated Access profile, choose its operating tenant or a managed tenant.
-The editor remembers the last verified profile, tenant, and namespace for
-each workspace and verifies them on reload. Select a profile again if its
-saved endpoint or tenant is unavailable.
+Choose a saved connection from the **Contexts** dropdown. xcsh checks for
+managed tenants and applies the operating tenant when no choice is needed.
+When managed tenants are available, choose the operating tenant or search
+the managed tenants by name or ID. xcsh verifies and applies the selected
+destination. Use **Switch Tenant** to choose another tenant on the active
+connection. The dropdown shows the verified active context.
+
+```mermaid
+flowchart TD
+    A["Select a connection in Contexts"] --> D{"Discover managed tenants"}
+    B["Create a connection"] --> C["Verify credentials and save profile"]
+    C --> D
+    D -->|"Empty inventory or plain profile without delegated access"| O["Verify operating tenant"]
+    D -->|"Managed tenants found"| P["Choose operating or managed tenant"]
+    D -->|"Discovery fails or known delegated access is unavailable"| E["Retry, choose operating tenant, or go back"]
+    E -->|"Retry"| D
+    E -->|"Choose operating"| O
+    P -->|"Operating"| O
+    P -->|"Managed"| M["Verify managed tenant ID and route"]
+    O -->|"Verified"| S["Apply context and list namespaces in Resources"]
+    M -->|"Verified"| S
+    M -->|"Profile update required"| R["Approve Delegated Access and SCIM credential retirement"]
+    R --> S
+    O -->|"Namespace unavailable"| T["Select a replacement in Resources"]
+    M -->|"Namespace unavailable"| T
+    T --> S
+```
+
+If discovery fails, retry, explicitly choose the operating tenant, or go back.
+Escape leaves the previous scope in use. A newly saved connection remains in
+**Contexts**. When a managed destination requires enabling Delegated Access
+on the saved profile, the review shows the update and explains that applying
+the destination removes any SCIM credential saved for the previous revision.
+
+Recent scopes and workspace reload verify the saved profile revision, tenant,
+route, and namespace. Select the saved connection again if the profile revision
+or managed route changed. If the namespace disappears, select a replacement
+from **Resources**.
 
 ## Manage a connection
+
+Open the **Contexts** view’s More Actions menu to manage saved connections.
 
 - **Edit Context** changes the operating URL or rotates the API token. A
   changed URL requires a new token.
@@ -31,11 +66,12 @@ saved endpoint or tenant is unavailable.
 
 ## Work in a namespace
 
-Use **Select Active Namespace** in Explorer. Your choice applies to the
-current workspace session. Use **Create Namespace** or **Edit Namespace
-Description** to review and apply a change. **Delete Namespace** shows the
-tenant and namespace before cascade deletion. A confirmed deletion of the
-active namespace switches the selection to `default`.
+After applying a context, click a namespace in **Resources** to activate it
+for the workspace. Expand the active namespace to browse its resources. Use
+**Create Namespace** or **Edit Namespace Description** to review and apply a
+change. **Delete Namespace** shows the tenant and namespace before cascade
+deletion. If you delete the active namespace, the editor switches to
+`default` when available or opens **Resources** so you can select a replacement.
 
 When XC returns an ambiguous write result, the editor checks the namespace and
 inventory. Refresh the scope before deciding whether to review a new change.

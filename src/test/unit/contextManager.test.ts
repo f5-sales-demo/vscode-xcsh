@@ -124,11 +124,42 @@ describe('verified editor contexts', () => {
     expect(await differentWindow.getActiveContext()).toBeNull();
   });
 
+  it.each([200, 401])(
+    'uses the latest scope when a namespace change supersedes a launch check (HTTP %s)',
+    async (status) => {
+      const value = manager();
+      const saved = await store.createContext(profile);
+      await value.setActiveContext(saved.name);
+      let finishRead = (_value: Response) => {};
+      let beginRead = () => {};
+      let requestSignal: AbortSignal | null | undefined;
+      const started = new Promise<void>((resolve) => {
+        beginRead = resolve;
+      });
+      fetchMock.mockImplementationOnce((_url, options) => {
+        requestSignal = options?.signal;
+        beginRead();
+        return new Promise<Response>((resolve) => {
+          finishRead = resolve;
+        });
+      });
+      const launch = value.getLaunchHandoff();
+      await started;
+      await value.setContextNamespace(saved.name, 'app');
+      expect(requestSignal?.aborted).toBe(true);
+      finishRead(status === 200 ? Response.json({ items: [{ name: 'default' }] }) : new Response(null, { status }));
+      await expect(launch).resolves.toEqual(await value.getHandoff());
+      expect((await launch).selection?.namespace).toBe('app');
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      await expect(value.getLaunchHandoff()).rejects.toThrow('Unable to verify the selected tenant');
+    },
+  );
+
   it('previews and applies the exact namespace once while preserving a same-scope handoff', async () => {
     const value = manager();
     const profileId = (await store.createContext(profile)).name;
     const { raw } = value.reviewContext(profileId);
-    const source = { kind: 'saved' as const, profileId, raw };
+    const source = { profileId, raw };
     const target = { tenant: { kind: 'operating' as const } };
     const signal = new AbortController().signal;
     const generation = await value.beginScopeReview(signal);
@@ -154,7 +185,7 @@ describe('verified editor contexts', () => {
   it('requires a new approval when the reviewed namespace disappears or workspace changes', async () => {
     const value = manager();
     const profileId = (await store.createContext(profile)).name;
-    const source = { kind: 'saved' as const, profileId, raw: value.reviewContext(profileId).raw };
+    const source = { profileId, raw: value.reviewContext(profileId).raw };
     const signal = new AbortController().signal;
     const generation = await value.beginScopeReview(signal);
     const prepared = await value.prepareExactScope(
@@ -174,10 +205,95 @@ describe('verified editor contexts', () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it('keeps the active scope and handoff while Resources recovers another tenant', async () => {
+    const value = manager();
+    const activeId = (await store.createContext(profile)).name;
+    const targetId = (await store.createContext({ ...profile, apiUrl: 'https://other.example.test' })).name;
+    await value.setActiveContext(activeId);
+    const active = await value.getActiveContext();
+    const handoff = await value.getHandoff();
+    state.update.mockClear();
+
+    const source = { profileId: targetId, raw: value.reviewContext(targetId).raw };
+    const target = { tenant: { kind: 'operating' as const } };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await value.stageNamespaceSelection(source, target, 'gone', generation, signal);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.name).toBe(targetId);
+    expect(await value.getNamespaceSelectionContext()).toBe(active);
+    expect(await value.getHandoff()).toEqual(handoff);
+    expect(state.update).not.toHaveBeenCalled();
+    if (!pending) {
+      throw new Error('Missing pending tenant');
+    }
+    await expect(value.setContextNamespace(targetId, 'app', pending, AbortSignal.abort())).rejects.toThrow();
+    expect(await value.getHandoff()).toEqual(handoff);
+    await value.setContextNamespace(targetId, 'app', pending, signal);
+    expect((await value.getHandoff()).selection).toMatchObject({ profileId: targetId, namespace: 'app' });
+    expect(await value.getNamespaceSelectionContext(true)).toBeNull();
+    expect(state.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the old scope when applying a new connection whose default namespace is missing', async () => {
+    const value = manager();
+    const activeId = (await store.createContext(profile)).name;
+    const targetId = (await store.createContext({ ...profile, apiUrl: 'https://other.example.test' })).name;
+    await value.setActiveContext(activeId);
+    namespaceRead.mockResolvedValueOnce(undefined);
+
+    await expect(value.setActiveContext(targetId)).rejects.toThrow('Namespace default was not found');
+    expect(await value.getActiveContextName()).toBe(activeId);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.name).toBe(targetId);
+    await value.setContextNamespace(targetId, 'apps', pending ?? undefined);
+    expect((await value.getHandoff()).selection).toMatchObject({ profileId: targetId, namespace: 'apps' });
+  });
+
+  it('rejects a Resources selection after the staged connection changes', async () => {
+    const value = manager();
+    const targetId = (await store.createContext(profile)).name;
+    const source = { profileId: targetId, raw: value.reviewContext(targetId).raw };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    await value.stageNamespaceSelection(source, { tenant: { kind: 'operating' } }, 'app', generation, signal);
+    const pending = await value.getNamespaceSelectionContext(true);
+    if (!pending) {
+      throw new Error('Missing pending tenant');
+    }
+    await value.updateContext(targetId, { env: { FIXTURE: 'changed' } });
+    expect(await value.getNamespaceSelectionContext(true)).toBeNull();
+    await expect(value.setContextNamespace(targetId, 'app', pending, signal)).rejects.toThrow('scope changed');
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it('binds display names to verified operating namespace reads and profile revisions', async () => {
+    const value = manager();
+    const saved = await store.createContext(profile);
+    const raw = value.reviewContext(saved.name).raw;
+    const source = { profileId: saved.name, raw };
+    const target = { tenant: { kind: 'operating' as const } };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const namespace = { metadata: { name: 'app' }, spec: {}, description: '' };
+    namespaceRead.mockResolvedValueOnce({ ...namespace, tenantFullName: 'synthetic-123' });
+    const prepared = await value.prepareExactScope(source, target, 'app', generation, signal);
+    expect(prepared.operatingTenantFullName).toBe('synthetic-123');
+    expect(value.getOperatingTenantFullName(saved)).toBe('synthetic-123');
+    expect(value.getOperatingTenantFullName({ ...saved, apiUrl: 'https://different.example.test' })).toBeUndefined();
+
+    namespaceRead.mockResolvedValueOnce({ ...namespace, tenantFullName: 'reassigned-456' });
+    await expect(prepared.apply(signal)).rejects.toThrow('The operating tenant identity changed or is unavailable');
+    expect(state.update).not.toHaveBeenCalled();
+    await value.updateContext(saved.name, { env: { FIXTURE: 'changed' } });
+    expect(value.getOperatingTenantFullName(saved)).toBeUndefined();
+  });
+
   it('rejects an exact approval after route reassignment or profile revision change', async () => {
     const value = manager();
     const profileId = (await store.createContext({ ...profile, delegatedAccess: true })).name;
-    const source = { kind: 'saved' as const, profileId, raw: value.reviewContext(profileId).raw };
+    const source = { profileId, raw: value.reviewContext(profileId).raw };
     const signal = new AbortController().signal;
     const generation = await value.beginScopeReview(signal);
     let route = 'managed-example';
@@ -229,19 +345,21 @@ describe('verified editor contexts', () => {
     expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'app' });
   });
 
-  it('verifies default after confirmed absence and offers a picker if default fails', async () => {
+  it('keeps a missing restored namespace pending until a replacement is chosen', async () => {
     const first = manager();
     const saved = await store.createContext(profile);
     await first.setActiveContext(saved.name);
     await first.setContextNamespace(saved.name, 'app');
-    namespaceRead.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new XCSHApiError(403));
+    namespaceRead.mockClear().mockResolvedValueOnce(undefined);
     const blocked = manager();
     expect(await blocked.getActiveContext()).toBeNull();
-    expect(namespaceRead.mock.calls.slice(-2).map(([name]) => name)).toEqual(['app', 'default']);
+    expect(namespaceRead.mock.calls.map(([name]) => name)).toEqual(['app']);
     await blocked.setContextNamespace(saved.name, 'replacement');
     expect(await blocked.getActiveContext()).toMatchObject({ defaultNamespace: 'replacement' });
     namespaceRead.mockResolvedValueOnce(undefined);
-    expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'default' });
+    const missingAgain = manager();
+    expect(await missingAgain.getActiveContext()).toBeNull();
+    expect(await missingAgain.getNamespaceSelectionContext()).toMatchObject({ defaultNamespace: 'replacement' });
   });
 
   it('rejects late selection and rolls back a failed history write', async () => {
@@ -327,6 +445,100 @@ describe('verified editor contexts', () => {
     expect(await a.getActiveContext()).toBeNull();
     discovered = 'demo';
     expect(await manager().getActiveContext()).toBeNull();
+  });
+
+  it('requires fresh workspace selection when the stored route or profile revision changes', async () => {
+    const saved = await store.createContext({ ...profile, delegatedAccess: true });
+    const value = manager();
+    let route = 'delegate';
+    const tenantId = 'customer-123';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: route } }] })),
+    );
+    await value.setActiveContext(saved.name, { kind: 'managed', tenantId }, route);
+    route = 'renamed';
+    expect(await manager().getActiveContext()).toBeNull();
+    route = 'delegate';
+    expect(await manager().getActiveContext()).toMatchObject({ delegatedTenant: { tenantId, routeName: route } });
+    await value.updateContext(saved.name, { env: { FIXTURE: 'changed' } });
+    expect(await manager().getActiveContext()).toBeNull();
+  });
+
+  function newDelegation() {
+    const tenantId = 'customer-123';
+    const routeName = 'delegate';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: routeName } }] })),
+    );
+    return { tenant: { kind: 'managed' as const, tenantId }, routeName };
+  }
+
+  it('reviews newly granted delegation and retires SCIM only after an exact approval', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    await value.manageScim(saved.name, 'set', raw, 'fixture-scim-key');
+    const source = { profileId: saved.name, raw };
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(source, target, 'app', generation, signal, true);
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    expect((await value.getActiveContext())?.delegatedTenant).toBeUndefined();
+    await expect(prepared.apply(AbortSignal.abort())).rejects.toThrow();
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    await expect(prepared.apply(signal)).resolves.toBe(true);
+    const reviewed = value.reviewContext(saved.name);
+    expect(reviewed.context.delegatedAccess).toBe(true);
+    expect(reviewed.raw).not.toBe(raw);
+    expect(await manager().getActiveContext()).toMatchObject({
+      delegatedTenant: { routeName: target.routeName, tenantId: target.tenant.tenantId },
+      defaultNamespace: 'app',
+    });
+    await expect(value.manageScim(saved.name, 'validate', reviewed.raw)).rejects.toThrow('No SCIM credential');
+  });
+
+  it('keeps the prior operating scope when delegation fails verification after the approved profile update', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(
+      { profileId: saved.name, raw },
+      target,
+      'app',
+      generation,
+      signal,
+      true,
+    );
+    namespaceRead.mockResolvedValueOnce({ metadata: { name: 'app' }, spec: {}, description: '' });
+    namespaceRead.mockRejectedValueOnce(new XCSHApiError(403));
+    await expect(prepared.apply(signal)).rejects.toThrow('Could not verify namespace');
+    expect(await value.getActiveContext()).toMatchObject({ name: saved.name, defaultNamespace: 'default' });
+    expect(await manager().getActiveContext()).toMatchObject({ name: saved.name, defaultNamespace: 'default' });
+    expect((await value.getActiveContext())?.delegatedTenant).toBeUndefined();
+  });
+
+  it('can stage a newly delegated destination without writing until a namespace is selected', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await value.stageNamespaceSelection({ profileId: saved.name, raw }, target, 'gone', generation, signal, true);
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.delegatedTenant?.tenantId).toBe(target.tenant.tenantId);
+    await value.setContextNamespace(saved.name, 'app', pending ?? undefined, signal);
+    expect(value.reviewContext(saved.name).context.delegatedAccess).toBe(true);
+    expect((await value.getActiveContext())?.defaultNamespace).toBe('app');
   });
 
   it('rejects stale edits and rotates SCIM ownership with a profile revision', async () => {

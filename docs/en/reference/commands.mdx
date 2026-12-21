@@ -22,7 +22,7 @@ This page provides an exhaustive catalog of all commands contributed by the **F5
 | **xcsh: Edit Context** | `xcsh.editContext` | Profile Item Context Menu | Modify URL, credentials, or default namespace for a profile. |
 | **xcsh: Manage Context Env** | `xcsh.manageContextEnv` | Profile Item Context Menu | Define custom environment variables applied when the profile activates. |
 | **xcsh: Validate Context** | `xcsh.validateContext` | Profile Item Context Menu, Command Palette | Test connectivity and authentication against the tenant endpoint. |
-| **xcsh: Switch Namespace** | `xcsh.switchNamespace` | Profile Item Context Menu, Command Palette | Change the active working namespace for the selected profile. |
+| **xcsh: Select Active Namespace** | `xcsh.selectActiveNamespace` | Command Palette | Focus Resources, where you can select the active namespace. |
 | **xcsh: Rename Context** | `xcsh.renameContext` | Profile Item Context Menu | Update the display identifier of a profile. |
 | **xcsh: Delete Context** | `xcsh.deleteContext` | Profile Item Context Menu | Remove a saved connection profile and purge stored credentials from `SecretStorage`. |
 | **xcsh: Set Active Context** | `xcsh.setActiveContext` | Profile Item Inline Action | Mark a profile as active for the current Visual Studio Code session. |
@@ -63,14 +63,14 @@ This page provides an exhaustive catalog of all commands contributed by the **F5
 | **xcsh: Generate Diagram** | `xcsh.diagram` | Resource Context Menu (HTTP LB) | Generate an interactive visual Mermaid topology diagram. |
 | **xcsh: Create Health Check (Form)** | `xcsh.createHealthcheckForm` | Health Check Context Menu, Command Palette | Open guided interactive form builder for health monitors. |
 
-## Cloud Status and Subscription
+## Platform Health and Subscription
 
 | Command Title | Command Identifier | Contributed Locations | Description |
 | :--- | :--- | :--- | :--- |
-| **xcsh: Open Status Dashboard** | `xcsh.cloudStatus.openDashboard` | Cloud Status Title, Command Palette | Open interactive webview dashboard of global service health. |
-| **xcsh: Open External Status** | `xcsh.cloudStatus.openExternal` | Cloud Status Title | Launch external browser to `status.ves.volterra.io`. |
-| **xcsh: View Plan** | `xcsh.showPlan` | Subscription Title, Command Palette | Open subscription plan entitlements and contract terms dashboard. |
-| **xcsh: View Quotas** | `xcsh.showQuotas` | Subscription Title, Command Palette | Open real-time tenant quota utilization dashboard. |
+| **xcsh: Open Platform Health** | `xcsh.cloudStatus.openDashboard` | Contexts, Command Palette | Open the public service health report. |
+| **xcsh: Open Status Page in Browser** | `xcsh.cloudStatus.openExternal` | Platform Health, Command Palette | Open the official F5 status page. |
+| **xcsh: Show Subscription Plan** | `xcsh.showPlan` | Contexts, Command Palette | Open the selected tenant's subscription report. |
+| **xcsh: View Quotas** | `xcsh.showQuotas` | Contexts, Command Palette | Open the selected tenant's quota usage report. |
 | **xcsh: Activate Add-on** | `xcsh.activateAddon` | Add-on Item Context Menu | Enable an optional platform security or networking add-on. |
 | **xcsh: Show Onboarding** | `xcsh.showOnboarding` | Command Palette | Open platform onboarding readiness and setup guide. |
 

@@ -364,7 +364,9 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
             response = vscode.l10n.t('Profile changes use the native profile picker.');
           }
         } else if (!activeContext) {
-          response = vscode.l10n.t('No active xcsh context. Use the **xcsh: Add Context** command to configure one.');
+          response = vscode.l10n.t(
+            'No active xcsh context. Use the **xcsh: Create Profile** command to configure one.',
+          );
         } else {
           response = [
             `**${vscode.l10n.t('Resources')}:** ${vscode.l10n.t('Active context configured')}`,

@@ -10,7 +10,7 @@ import {
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
 import { activeContextLocator } from '../config/contextTypes';
-import type { NamespaceNode, XCSHExplorerProvider } from '../tree/xcshExplorer';
+import { NamespaceChoiceNode, type NamespaceNode, type XCSHExplorerProvider } from '../tree/xcshExplorer';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
 
 export function registerNamespaceCommands(
@@ -96,28 +96,60 @@ export function registerNamespaceCommands(
           await manager.recoverDeletedNamespace(context);
           showInfo(vscode.l10n.t('Active namespace set to default.'));
         } catch {
-          const choose = vscode.l10n.t('Choose Namespace');
-          if (
-            (await vscode.window.showWarningMessage(
-              vscode.l10n.t('A replacement namespace could not be verified for the current scope.'),
-              choose,
-            )) === choose
-          ) {
-            await vscode.commands.executeCommand('xcsh.selectActiveNamespace');
-          }
-        }
-      }
-      if (verb === 'create') {
-        const use = vscode.l10n.t('Select Namespace');
-        if (
-          (await vscode.window.showInformationMessage(vscode.l10n.t('Select {0} for this session?', name), use)) === use
-        ) {
-          await manager.setContextNamespace(context.name, name, context);
+          void vscode.window.showWarningMessage(vscode.l10n.t('Select a replacement namespace in Resources.'));
+          await vscode.commands.executeCommand('xcsh.openResources');
         }
       }
     }, 'Manage namespace');
 
   extension.subscriptions.push(
+    vscode.commands.registerCommand('xcsh.selectActiveNamespace', () =>
+      vscode.commands.executeCommand('xcsh.openResources'),
+    ),
+    vscode.commands.registerCommand('xcsh.useNamespace', (node?: unknown) =>
+      withErrorHandling(async () => {
+        if (!(node instanceof NamespaceChoiceNode)) {
+          return;
+        }
+        const scope = node.scope;
+        manager.assertNamespaceScope(scope);
+        const name =
+          node.namespace ??
+          (await vscode.window.showInputBox({
+            prompt: vscode.l10n.t('Enter the exact namespace name'),
+            ignoreFocusOut: true,
+            validateInput: (value) =>
+              isNamespaceName(value) ? undefined : vscode.l10n.t('Enter a valid exact namespace name.'),
+          }));
+        if (!name) {
+          return;
+        }
+
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: vscode.l10n.t('Verifying namespace {0}…', name),
+            cancellable: true,
+          },
+          async (_progress, cancellation) => {
+            const controller = new AbortController();
+            const listener = cancellation.onCancellationRequested(() => controller.abort());
+            try {
+              if (cancellation.isCancellationRequested) {
+                controller.abort();
+              }
+              await manager.setContextNamespace(scope.name, name, scope, controller.signal);
+            } catch (error) {
+              if (!controller.signal.aborted) {
+                throw error;
+              }
+            } finally {
+              listener.dispose();
+            }
+          },
+        );
+      }, 'Select namespace in Resources'),
+    ),
     vscode.commands.registerCommand('xcsh.createNamespace', () => run('create')),
     vscode.commands.registerCommand('xcsh.updateNamespaceDescription', (node?: NamespaceNode) => run('update', node)),
     vscode.commands.registerCommand('xcsh.deleteNamespace', (node?: NamespaceNode) => run('delete', node)),

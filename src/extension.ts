@@ -11,7 +11,9 @@ import { registerNamespaceCommands } from './commands/namespace';
 import { registerObservabilityCommands } from './commands/observability';
 import { registerScopePrototype } from './commands/scope/registerScopePrototype';
 import { ContextManager } from './config/contextManager';
+import { activeContextLocator } from './config/contextTypes';
 import { CloudStatusDashboardProvider } from './providers/cloudStatusDashboardProvider';
+import { ContextSelectorProvider } from './providers/contextSelectorProvider';
 import { HealthcheckFormProvider } from './providers/healthcheckFormProvider';
 import { OnboardingProvider } from './providers/onboardingProvider';
 import { SubscriptionDashboardProvider } from './providers/subscriptionDashboardProvider';
@@ -25,9 +27,6 @@ import { XCSHSchemaProvider } from './providers/xcshSchemaProvider';
 import { XCSHViewProvider } from './providers/xcshViewProvider';
 import { registerYamlSchemaContributor } from './providers/yamlSchemaContributor';
 import { getSchemaRegistry } from './schema/schemaRegistry';
-import { CloudStatusProvider } from './tree/cloudStatusProvider';
-import { ContextProvider } from './tree/contextProvider';
-import { SubscriptionProvider } from './tree/subscriptionProvider';
 import { XCSHExplorerProvider } from './tree/xcshExplorer';
 import { getLogger, type Logger } from './utils/logger';
 import { ManifestDetector } from './utils/manifestDetector';
@@ -48,22 +47,33 @@ export function activate(context: vscode.ExtensionContext): void {
   const explorerProvider = new XCSHExplorerProvider(contextManager, (scope) =>
     contextManager.getClient(scope.name, scope),
   );
-  const contextProvider = new ContextProvider(contextManager);
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       contextManager.initFileWatcher(workspaceFolder());
     }),
   );
-  const cloudStatusProvider = new CloudStatusProvider();
-  const subscriptionProvider = new SubscriptionProvider(contextManager);
   const cloudStatusDashboardProvider = new CloudStatusDashboardProvider(contextManager);
+  context.subscriptions.push(cloudStatusDashboardProvider);
 
-  // Set context for active context to control view visibility
-  const updateHasActiveContext = async () => {
-    const hasActive = (await contextManager.getActiveContext()) !== null;
-    void vscode.commands.executeCommand('setContext', 'xcsh.hasActiveContext', hasActive);
+  const updateContextViews = async () => {
+    const [active, pending] = await Promise.all([
+      contextManager.getActiveContext(),
+      contextManager.getNamespaceSelectionContext(true),
+    ]);
+    await Promise.all([
+      vscode.commands.executeCommand('setContext', 'xcsh.hasActiveContext', Boolean(active)),
+      vscode.commands.executeCommand('setContext', 'xcsh.hasSelectedContext', contextManager.isSessionActivated()),
+      vscode.commands.executeCommand('setContext', 'xcsh.hasPendingNamespace', Boolean(pending)),
+    ]);
   };
-  void updateHasActiveContext();
+  void updateContextViews();
+  context.subscriptions.push(
+    vscode.commands.registerCommand('xcsh.openResources', async () => {
+      // Apply the view's when-clause before trying to focus it from a new workspace.
+      await updateContextViews();
+      await vscode.commands.executeCommand('xcsh.explorer.focus');
+    }),
+  );
 
   // Initialize F5 XC file system provider for editing resources
   const fsProvider = new XCSHFileSystemProvider(contextManager, () => {
@@ -137,49 +147,42 @@ export function activate(context: vscode.ExtensionContext): void {
   // Register YAML schema contributor for XC manifest intellisense in YAML files
   void registerYamlSchemaContributor(context);
 
-  // Initialize the subscription dashboard provider for Plan and Quotas views
   const subscriptionDashboardProvider = new SubscriptionDashboardProvider(contextManager);
-
-  // Register subscription commands (xcsh.showPlan, xcsh.showQuotas)
+  const reportScope = async (contextName?: string) => {
+    const active = await contextManager.getActiveContext();
+    if (!active) {
+      void vscode.window.showWarningMessage(vscode.l10n.t('No active context selected'));
+    } else if (!contextName || contextName === active.name || contextName === activeContextLocator(active)) {
+      return active;
+    } else {
+      void vscode.window.showWarningMessage(vscode.l10n.t('Select the requested context before opening its reports.'));
+    }
+    return undefined;
+  };
   context.subscriptions.push(
+    subscriptionDashboardProvider,
     vscode.commands.registerCommand('xcsh.showPlan', async (contextName?: string) => {
-      const activeContext = await contextManager.getActiveContext();
-      const name = contextName || activeContext?.name;
-      if (name) {
-        void subscriptionDashboardProvider.showPlan(name);
-      } else {
-        void vscode.window.showWarningMessage(vscode.l10n.t('No active context selected'));
+      const scope = await reportScope(contextName);
+      if (scope) {
+        await subscriptionDashboardProvider.showPlan(scope);
       }
     }),
-  );
-
-  context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.showQuotas', async (contextName?: string) => {
-      const activeContext = await contextManager.getActiveContext();
-      const name = contextName || activeContext?.name;
-      if (name) {
-        void subscriptionDashboardProvider.showQuotas(name);
-      } else {
-        void vscode.window.showWarningMessage(vscode.l10n.t('No active context selected'));
+      const scope = await reportScope(contextName);
+      if (scope) {
+        await subscriptionDashboardProvider.showQuotas(scope);
       }
     }),
-  );
-
-  // Register addon activation command (for programmatic access)
-  context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.activateAddon', async (addonName: string, contextName?: string) => {
-      const activeContext = await contextManager.getActiveContext();
-      const name = contextName || activeContext?.name;
-      if (!name) {
-        void vscode.window.showWarningMessage(vscode.l10n.t('No active context selected'));
+      const scope = await reportScope(contextName);
+      if (!scope) {
         return;
       }
       if (!addonName) {
         void vscode.window.showWarningMessage(vscode.l10n.t('Addon name is required'));
         return;
       }
-      // Show the plan dashboard which handles activation
-      await subscriptionDashboardProvider.showPlan(name);
+      await subscriptionDashboardProvider.showPlan(scope);
       void vscode.window.showInformationMessage(
         vscode.l10n.t('To activate "{0}", click the Activate button in the Plan dashboard.', addonName),
       );
@@ -193,23 +196,16 @@ export function activate(context: vscode.ExtensionContext): void {
     canSelectMany: false,
   });
 
-  const contextsView = vscode.window.createTreeView('xcsh.profiles', {
-    treeDataProvider: contextProvider,
-    showCollapseAll: false,
-    canSelectMany: false,
-  });
-
-  const cloudStatusView = vscode.window.createTreeView('xcsh.cloudStatus', {
-    treeDataProvider: cloudStatusProvider,
-    showCollapseAll: true,
-    canSelectMany: false,
-  });
-
-  const subscriptionView = vscode.window.createTreeView('xcsh.subscription', {
-    treeDataProvider: subscriptionProvider,
-    showCollapseAll: false,
-    canSelectMany: false,
-  });
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(
+      'xcsh.profiles',
+      new ContextSelectorProvider(contextManager, {
+        showPlan: (scope) => subscriptionDashboardProvider.showPlan(scope),
+        showPlatformHealth: (scope) => cloudStatusDashboardProvider.showDashboard(scope),
+        showQuotas: (scope) => subscriptionDashboardProvider.showQuotas(scope),
+      }),
+    ),
+  );
 
   // Register refresh command
   context.subscriptions.push(
@@ -221,7 +217,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register context commands
   registerContextCommands(context, contextManager);
-  registerScopePrototype(context, contextManager, contextProvider);
+  registerScopePrototype(context, contextManager);
 
   // Register CRUD commands
   registerNamespaceCommands(context, contextManager, explorerProvider);
@@ -244,7 +240,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(manifestDetector);
 
   // Register cloud status commands
-  registerCloudStatusCommands(context, cloudStatusProvider, cloudStatusDashboardProvider);
+  registerCloudStatusCommands(context, cloudStatusDashboardProvider);
 
   // Register healthcheck form provider
   const healthcheckFormProvider = new HealthcheckFormProvider(contextManager, explorerProvider, describeProvider);
@@ -283,9 +279,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register views
   context.subscriptions.push(explorerView);
-  context.subscriptions.push(contextsView);
-  context.subscriptions.push(cloudStatusView);
-  context.subscriptions.push(subscriptionView);
 
   // Ensure the Resources view is the default focused view on initial activation
   vscode.commands.executeCommand('xcsh.explorer.focus').then(
@@ -299,10 +292,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Listen for context changes
   contextManager.onDidChangeContext(() => {
-    contextProvider.refresh();
     explorerProvider.refresh();
-    subscriptionProvider.refresh();
-    void updateHasActiveContext();
+    void updateContextViews();
   });
 
   // Activate xcsh shell assistant integration

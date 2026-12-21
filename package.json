@@ -167,17 +167,18 @@
             "editor"
           ],
           "default": "released",
-          "description": "Choose the Contexts interaction for this window. Released uses the normal Profiles picker."
+          "description": "Choose an optional Apply Context picker surface. The sidebar context selector is available on all surfaces."
         },
         "xcsh.contextPrototype.review": {
           "type": "string",
           "scope": "window",
           "enum": [
+            "automatic",
             "always",
             "exactRecent"
           ],
-          "default": "always",
-          "description": "Choose whether Apply Context always shows a review or directly applies an unchanged exact recent scope."
+          "default": "automatic",
+          "description": "Choose when the prototype picker reviews a selected destination. The sidebar applies selections automatically."
         }
       }
     },
@@ -185,12 +186,12 @@
       "activitybar": [
         {
           "id": "xcsh-explorer",
-          "title": "xcsh",
+          "title": "\uFFA0xcsh",
           "icon": "resources/f5-activitybar.svg"
         },
         {
           "id": "xcsh-panel",
-          "title": "xcsh",
+          "title": "\uFFA0xcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }
@@ -198,7 +199,7 @@
       "secondarySidebar": [
         {
           "id": "xcsh-panel-secondary",
-          "title": "xcsh",
+          "title": "\uFFA0xcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "!xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }
@@ -225,39 +226,17 @@
         {
           "id": "xcsh.profiles",
           "name": "%view.profiles.name%",
-          "contextualTitle": "%view.profiles.contextualTitle%"
-        },
-        {
-          "id": "xcsh.subscription",
-          "name": "%view.subscription.name%",
-          "contextualTitle": "%view.subscription.contextualTitle%",
-          "when": "xcsh.hasActiveContext"
+          "contextualTitle": "%view.profiles.contextualTitle%",
+          "type": "webview"
         },
         {
           "id": "xcsh.explorer",
           "name": "%view.explorer.name%",
           "contextualTitle": "%view.explorer.contextualTitle%",
-          "when": "xcsh.hasActiveContext"
-        },
-        {
-          "id": "xcsh.cloudStatus",
-          "name": "%view.cloudStatus.name%",
-          "contextualTitle": "%view.cloudStatus.contextualTitle%"
+          "when": "xcsh.hasActiveContext || xcsh.hasPendingNamespace"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "xcsh.profiles",
-        "contents": "%viewsWelcome.profiles%",
-        "when": "!xcsh.contextPrototype"
-      },
-      {
-        "view": "xcsh.profiles",
-        "when": "xcsh.contextPrototype",
-        "contents": "[Create Profile](command:xcsh.createProfilePrototype)"
-      }
-    ],
     "commands": [
       {
         "command": "xcsh.addContext",
@@ -279,9 +258,14 @@
       },
       {
         "command": "xcsh.openContextPicker",
-        "title": "Select Profile or Tenant",
+        "title": "Apply Context",
         "category": "xcsh",
-        "icon": "$(account)"
+        "icon": "$(target)"
+      },
+      {
+        "command": "xcsh.showProfileDetails",
+        "title": "Details",
+        "category": "xcsh"
       },
       {
         "command": "xcsh.switchTenant",
@@ -654,29 +638,9 @@
           "group": "navigation@2"
         },
         {
-          "command": "xcsh.openContextPicker",
-          "when": "view == xcsh.profiles && !xcsh.contextPrototype",
-          "group": "navigation"
-        },
-        {
-          "command": "xcsh.cloudStatus.refresh",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@1"
-        },
-        {
-          "command": "xcsh.cloudStatus.openDashboard",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@2"
-        },
-        {
-          "command": "xcsh.cloudStatus.openExternal",
-          "when": "view == xcsh.cloudStatus",
-          "group": "navigation@3"
-        },
-        {
           "command": "xcsh.migrateLegacyContext",
           "when": "view == xcsh.profiles",
-          "group": "navigation@2"
+          "group": "1_profile@6"
         },
         {
           "command": "xcsh.createNamespace",
@@ -685,46 +649,46 @@
         },
         {
           "command": "xcsh.createProfilePrototype",
-          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "when": "view == xcsh.profiles",
           "group": "navigation@0"
         },
         {
-          "command": "xcsh.applyContextPrototype",
-          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "command": "xcsh.switchTenant",
+          "when": "view == xcsh.profiles && xcsh.hasActiveContext",
           "group": "navigation@1"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "xcsh.setActiveContext",
-          "when": "view == xcsh.profiles && viewItem == context && !xcsh.contextPrototype",
-          "group": "inline"
         },
         {
-          "command": "xcsh.applyContextPrototype",
-          "when": "view == xcsh.profiles && viewItem == context && xcsh.contextPrototype",
-          "group": "inline"
+          "command": "xcsh.showProfileDetails",
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@0"
         },
         {
           "command": "xcsh.editContext",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles",
           "group": "1_profile@1"
         },
         {
           "command": "xcsh.manageContextEnv",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles",
           "group": "1_profile@2"
         },
         {
+          "command": "xcsh.manageScimCredential",
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@3"
+        },
+        {
           "command": "xcsh.validateContext",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@5"
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@4"
         },
         {
           "command": "xcsh.deleteContext",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@6"
-        },
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@5"
+        }
+      ],
+      "view/item/context": [
         {
           "command": "xcsh.refresh",
           "when": "view == xcsh.explorer && viewItem =~ /namespace|category/",
@@ -764,11 +728,6 @@
           "command": "xcsh.delete",
           "when": "view == xcsh.explorer && viewItem =~ /resource:/",
           "group": "1_resource@4"
-        },
-        {
-          "command": "xcsh.selectActiveNamespace",
-          "when": "view == xcsh.explorer && viewItem =~ /^namespace[:]active(?:[:]builtin)?$/",
-          "group": "inline"
         },
         {
           "command": "xcsh.deleteNamespace",
@@ -841,21 +800,6 @@
           "group": "6_export@2"
         },
         {
-          "command": "xcsh.showPlan",
-          "when": "view == xcsh.subscription && viewItem == subscriptionPlan",
-          "group": "inline"
-        },
-        {
-          "command": "xcsh.showQuotas",
-          "when": "view == xcsh.subscription && viewItem == subscriptionQuotas",
-          "group": "inline"
-        },
-        {
-          "command": "xcsh.manageScimCredential",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@4"
-        },
-        {
           "command": "xcsh.updateNamespaceDescription",
           "when": "view == xcsh.explorer && viewItem =~ /namespace./",
           "group": "1_namespace@3"
@@ -907,8 +851,44 @@
       ],
       "commandPalette": [
         {
-          "command": "xcsh.createProfilePrototype",
-          "when": "xcsh.contextPrototype"
+          "command": "xcsh.cloudStatus.openDashboard",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.refresh",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.openExternal",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewMaintenance",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewIncident",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewComponent",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.cloudStatus.viewPoP",
+          "when": "false"
+        },
+        {
+          "command": "xcsh.showPlan",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.showQuotas",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.activateAddon",
+          "when": "xcsh.hasSelectedContext"
         },
         {
           "command": "xcsh.applyContextPrototype",
@@ -916,7 +896,11 @@
         },
         {
           "command": "xcsh.addContext",
-          "when": "!xcsh.contextPrototype"
+          "when": "false"
+        },
+        {
+          "command": "xcsh.showProfileDetails",
+          "when": "false"
         },
         {
           "command": "xcsh.openContextPicker",

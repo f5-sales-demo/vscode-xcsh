@@ -39,6 +39,15 @@ describe('Branding namespace — all user-facing identifiers use xcsh.* prefix',
   });
 
   describe('views and containers', () => {
+    it('preserves lowercase xcsh under the Modern UI container heading capitalization', () => {
+      const contributes = pkg.contributes as Record<string, unknown>;
+      const containers = contributes.viewsContainers as Record<string, Array<{ title: string }>>;
+      // The halfwidth Hangul filler is blank and consumes Chromium's initial capitalization.
+      for (const container of Object.values(containers).flat()) {
+        expect(container.title).toBe('\uFFA0xcsh');
+      }
+    });
+
     it('activity bar container IDs use xcsh prefix', () => {
       const contributes = pkg.contributes as Record<string, unknown>;
       const containers = contributes.viewsContainers as { activitybar: Array<{ id: string }> };

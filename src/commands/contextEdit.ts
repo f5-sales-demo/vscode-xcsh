@@ -3,11 +3,10 @@
 import { contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
-import type { ContextTreeItem } from '../tree/contextProvider';
 import { showInfo } from '../utils/errors';
 import { collectProfileDraft, type ProfileDraft, retryDraftAfterFailure } from './contextAddWizard';
 
-export type ContextEditTarget = ContextTreeItem | string | undefined;
+export type ContextEditTarget = string | { getContext(): { name: string } } | undefined;
 
 export class ContextEditController {
   constructor(private readonly manager: ContextManager) {}

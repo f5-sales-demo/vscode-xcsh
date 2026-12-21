@@ -1,44 +1,18 @@
 ---
-title: Cloud Status and Platform Health
-description: Monitor real-time F5 Distributed Cloud service availability, incidents, maintenance windows, and global Points of Presence.
+title: Platform Health
+description: Monitor F5 Distributed Cloud service availability, incidents, maintenance, and Points of Presence.
 sidebar:
   order: 5
 ---
 
-The **Cloud Status** view (`xcsh.cloudStatus`) provides live platform health monitoring inside Visual Studio Code. The view queries the official F5 Distributed Cloud (XC) status service to track platform components, active incidents, scheduled maintenance, and regional Points of Presence (PoPs).
+Select a context in the **Contexts** sidebar, then choose **Platform Health**
+just below **Subscription**. You can also use **xcsh: Open Platform Health**
+from the Command Palette after selecting a context.
 
-## Status Tree View
+The report uses the public F5 Distributed Cloud status service. It shows the
+overall platform status, individual service and Point of Presence (PoP)
+statuses, active incidents, and scheduled maintenance.
 
-The **Cloud Status** panel displays the real-time operational status of the global F5 Distributed Cloud fleet:
-
-- **Overall Platform Status**: An aggregate status indicator (Operational, Degraded Performance, Partial Outage, or Major Outage).
-- **Core Platform Components**: Detailed health metrics for critical subsystems including the Control Plane API, Console UI, Global Data Plane, DNS Services, and Identity & Access Management.
-- **Active Incidents**: Unresolved service disruptions, including severity levels, affected regions, and chronological engineering status updates.
-- **Scheduled Maintenance**: Planned maintenance windows detailing target regions, expected service impacts, and execution timelines.
-- **Points of Presence (PoPs)**: Regional health across global F5 Distributed Cloud Edge and Regional Edge facilities.
-
-## Cloud Status Dashboard Webview
-
-For an aggregated overview, open the interactive Cloud Status Dashboard:
-
-1. In the **Cloud Status** view title bar, select the **Open Dashboard** icon, or run `xcsh.cloudStatus.openDashboard`.
-2. The extension opens a dedicated webview panel rendering platform health cards, regional latency indicators, active incident summaries, and upcoming maintenance schedules.
-
-## Item Inspection Commands
-
-Right-clicking individual items in the Cloud Status tree opens detailed diagnostics:
-
-- **View Component (`xcsh.cloudStatus.viewComponent`)**: Inspect component description, historical uptime percentage, and related incident history.
-- **View Point of Presence (`xcsh.cloudStatus.viewPoP`)**: Inspect regional Edge location metadata, transit peering status, and operational health.
-- **View Incident (`xcsh.cloudStatus.viewIncident`)**: Read full incident timelines, root cause descriptions, and mitigation notes.
-- **View Maintenance (`xcsh.cloudStatus.viewMaintenance`)**: Review scheduled maintenance impact windows and affected services.
-- **Open External Status Page (`xcsh.cloudStatus.openExternal`)**: Launch the official F5 Distributed Cloud status site in your external browser.
-
-## Background Refresh Configuration
-
-You can configure automatic background polling to keep status indicators current:
-
-- Open your Visual Studio Code settings (`Ctrl+,` / `Cmd+,`).
-- Search for `xcsh.autoRefreshInterval`.
-- Set the interval in seconds (for example, `300` for 5-minute polling). Setting the value to `0` disables background polling.
-- You can manually refresh status at any time by selecting the **Refresh** icon or pressing `Ctrl+Shift+R` (macOS: `Cmd+Shift+R`).
+Select a service or PoP to open its details. **View Details** opens the
+timeline for an incident or maintenance item. Use **Refresh** to reload the
+status or **Open in Browser** to visit the official F5 status page.

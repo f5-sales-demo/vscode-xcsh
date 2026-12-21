@@ -58,7 +58,7 @@ export class OnboardingProvider {
           }
           break;
         case 'addContext':
-          void vscode.commands.executeCommand('xcsh.addContext');
+          void vscode.commands.executeCommand('xcsh.createProfilePrototype');
           break;
       }
     });

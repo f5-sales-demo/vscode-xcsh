@@ -85,6 +85,11 @@ export enum TreeItemCollapsibleState {
   Expanded = 2,
 }
 
+export enum QuickPickItemKind {
+  Separator = -1,
+  Default = 0,
+}
+
 // Mock ThemeIcon
 export class ThemeIcon {
   static readonly File = new ThemeIcon('file');

@@ -7,21 +7,16 @@
 
 import * as vscode from 'vscode';
 import type { CloudStatusDashboardProvider } from '../providers/cloudStatusDashboardProvider';
-import type { CloudStatusProvider } from '../tree/cloudStatusProvider';
 
 /**
  * Register Cloud Status commands
  */
 export function registerCloudStatusCommands(
   context: vscode.ExtensionContext,
-  treeProvider: CloudStatusProvider,
   dashboardProvider: CloudStatusDashboardProvider,
 ): void {
-  // Refresh tree view
   context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.cloudStatus.refresh', () => {
-      treeProvider.refresh();
-    }),
+    vscode.commands.registerCommand('xcsh.cloudStatus.refresh', () => dashboardProvider.refresh()),
   );
 
   // Open dashboard

@@ -1,30 +1,19 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import {
-  contextSelector,
-  DuplicateContextError,
   normalizeXcshApiUrlInput,
   normalizeXcshCredentialInput,
   savedContextOrigin,
   XCSH_API_TOKEN,
 } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
-import type { ContextManager } from '../config/contextManager';
-import type { XCSHContext } from '../config/contextTypes';
-import { ContextActivationController } from './contextActivation';
-
-export interface ContextAddResult {
-  name: string;
-  applied: boolean;
-  existing?: boolean;
-}
 
 export interface ProfileDraft {
   apiUrl: string;
   apiToken: string;
 }
 
-/** One draft collector shared by Add and Edit. The draft survives every Back and retry path. */
+/** Collect an edited connection. The draft survives every Back and retry path. */
 export async function collectProfileDraft(initial?: ProfileDraft): Promise<ProfileDraft | undefined> {
   const draft: ProfileDraft = { apiUrl: initial?.apiUrl ?? '', apiToken: initial?.apiToken ?? '' };
   while (true) {
@@ -99,77 +88,6 @@ export async function collectProfileDraft(initial?: ProfileDraft): Promise<Profi
 export async function retryDraftAfterFailure(message: string): Promise<boolean> {
   const retry = vscode.l10n.t('Return to Draft');
   return (await vscode.window.showErrorMessage(message, retry, vscode.l10n.t('Cancel'))) === retry;
-}
-
-export class ContextAddController {
-  constructor(private readonly manager: ContextManager) {}
-
-  async run(): Promise<ContextAddResult | undefined> {
-    let initial: ProfileDraft | undefined;
-    while (true) {
-      const draft = await collectProfileDraft(initial);
-      if (!draft) {
-        return undefined;
-      }
-      initial = draft;
-      try {
-        const name = await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: vscode.l10n.t('Verifying and saving the connection…'),
-            cancellable: true,
-          },
-          (_progress, cancellation) => {
-            const controller = new AbortController();
-            cancellation.onCancellationRequested(() => controller.abort());
-            const profile: XCSHContext = { name: '', ...draft, defaultNamespace: 'default' };
-            return this.manager.addContext(profile, controller.signal);
-          },
-        );
-        return this.applySaved(name);
-      } catch (error) {
-        if (error instanceof DuplicateContextError) {
-          const open = vscode.l10n.t('Open Existing Profile');
-          const selected = await vscode.window.showQuickPick(
-            [
-              ...error.profiles.map((profile) => ({
-                label: open,
-                description: contextSelector(profile),
-                name: profile.name,
-              })),
-              { label: vscode.l10n.t('Return to Draft'), name: undefined },
-            ],
-            {
-              placeHolder: vscode.l10n.t('These credentials are already saved.'),
-              ignoreFocusOut: true,
-            },
-          );
-          if (selected?.label === open && selected.name) {
-            return this.applySaved(selected.name, true);
-          }
-          if (selected) {
-            continue;
-          }
-          return undefined;
-        }
-        if (!(await retryDraftAfterFailure(error instanceof Error ? error.message : vscode.l10n.t('Save failed.')))) {
-          return undefined;
-        }
-      }
-    }
-  }
-
-  private async applySaved(name: string, existing = false): Promise<ContextAddResult> {
-    try {
-      const applied = await new ContextActivationController(this.manager).run(name, true);
-      return { name, applied, ...(existing ? { existing: true } : {}) };
-    } catch {
-      await vscode.window.showWarningMessage(
-        vscode.l10n.t('Profile {0} was saved, but the workspace scope was not applied.', name),
-      );
-      return { name, applied: false, ...(existing ? { existing: true } : {}) };
-    }
-  }
 }
 
 function origin(value: string): string | undefined {
