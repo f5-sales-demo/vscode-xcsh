@@ -185,12 +185,12 @@
       "activitybar": [
         {
           "id": "xcsh-explorer",
-          "title": "xcsh",
+          "title": "\u115Fxcsh",
           "icon": "resources/f5-activitybar.svg"
         },
         {
           "id": "xcsh-panel",
-          "title": "xcsh",
+          "title": "\u115Fxcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }
@@ -198,7 +198,7 @@
       "secondarySidebar": [
         {
           "id": "xcsh-panel-secondary",
-          "title": "xcsh",
+          "title": "\u115Fxcsh",
           "icon": "resources/f5-activitybar.svg",
           "when": "!xcsh:doesNotSupportSecondarySidebar && !xcsh.usesNativeChat"
         }

@@ -39,6 +39,15 @@ describe('Branding namespace — all user-facing identifiers use xcsh.* prefix',
   });
 
   describe('views and containers', () => {
+    it('preserves lowercase xcsh under the Modern UI container heading capitalization', () => {
+      const contributes = pkg.contributes as Record<string, unknown>;
+      const containers = contributes.viewsContainers as Record<string, Array<{ title: string }>>;
+      // Hangul Choseong Filler is an ignorable letter. Chromium title-cases it without changing xcsh.
+      for (const container of Object.values(containers).flat()) {
+        expect(container.title).toBe('\u115Fxcsh');
+      }
+    });
+
     it('activity bar container IDs use xcsh prefix', () => {
       const contributes = pkg.contributes as Record<string, unknown>;
       const containers = contributes.viewsContainers as { activitybar: Array<{ id: string }> };

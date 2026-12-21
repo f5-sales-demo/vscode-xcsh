@@ -126,13 +126,14 @@ class NamespaceSelectionNode implements XCSHTreeItem {
   getTreeItem(): vscode.TreeItem {
     const connection = presentConnection(this.context).label;
     const tenant = this.context.delegatedTenant?.routeName ?? connection;
-    const label = vscode.l10n.t('Choose namespace for {0}', tenant);
-    const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
+    const action = vscode.l10n.t('Choose namespace for {0}', tenant);
+    const item = new vscode.TreeItem(tenant, vscode.TreeItemCollapsibleState.None);
     item.iconPath = new vscode.ThemeIcon('arrow-swap');
-    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', label, connection) : label;
+    item.description = vscode.l10n.t('Select namespace');
+    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', action, connection) : action;
     item.command = {
       command: 'xcsh.selectPendingNamespace',
-      title: label,
+      title: action,
       arguments: [activeContextLocator(this.context)],
     };
     return item;

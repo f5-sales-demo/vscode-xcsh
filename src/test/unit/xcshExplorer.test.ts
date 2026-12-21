@@ -99,7 +99,7 @@ describe('XCSHExplorerProvider root items', () => {
     };
     const provider = new XCSHExplorerProvider(manager as never, jest.fn() as never);
     const [recovery, activeNamespace] = (await provider.getChildren()).map((node) => node.getTreeItem());
-    expect(recovery?.label).toBe('Choose namespace for target');
+    expect(recovery).toMatchObject({ label: 'target', description: 'Select namespace' });
     expect(recovery?.command).toMatchObject({
       command: 'xcsh.selectPendingNamespace',
       arguments: [expect.stringMatching(/^candidate\./)],
