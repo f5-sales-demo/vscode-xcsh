@@ -21,10 +21,10 @@ If API requests fail with 401 or 403 status codes:
 
 ### Symptom: Explorer Panel Empty Despite Configured Profile
 
-If the **Explorer** and **Subscription** panels display no resources:
+If **Resources** is empty and **Plan** and **Quotas** are missing from **Contexts**:
 
-1. Inspect the **Profiles** view to verify that a profile is explicitly marked as active (session activation gate).
-2. Double-click or select the radio button next to your desired profile to activate it for the current Visual Studio Code session.
+1. In **Contexts**, check which connection the dropdown shows as active.
+2. Select a connection from the dropdown and wait for verification.
 3. If using environment variables, verify that `VOLT_API_URL` and `VES_API_TOKEN` (or `VES_P12_BUNDLE` and `VES_P12_PASSWORD`) are exported in your terminal environment.
 
 ## Virtual File System (`xcsh://`) Errors

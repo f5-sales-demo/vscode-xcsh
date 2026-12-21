@@ -230,12 +230,6 @@
           "type": "webview"
         },
         {
-          "id": "xcsh.subscription",
-          "name": "%view.subscription.name%",
-          "contextualTitle": "%view.subscription.contextualTitle%",
-          "when": "xcsh.hasActiveContext"
-        },
-        {
           "id": "xcsh.explorer",
           "name": "%view.explorer.name%",
           "contextualTitle": "%view.explorer.contextualTitle%",
@@ -826,16 +820,6 @@
           "group": "6_export@2"
         },
         {
-          "command": "xcsh.showPlan",
-          "when": "view == xcsh.subscription && viewItem == subscriptionPlan",
-          "group": "inline"
-        },
-        {
-          "command": "xcsh.showQuotas",
-          "when": "view == xcsh.subscription && viewItem == subscriptionQuotas",
-          "group": "inline"
-        },
-        {
           "command": "xcsh.updateNamespaceDescription",
           "when": "view == xcsh.explorer && viewItem =~ /namespace./",
           "group": "1_namespace@3"
@@ -886,6 +870,18 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "xcsh.showPlan",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.showQuotas",
+          "when": "xcsh.hasSelectedContext"
+        },
+        {
+          "command": "xcsh.activateAddon",
+          "when": "xcsh.hasSelectedContext"
+        },
         {
           "command": "xcsh.applyContextPrototype",
           "when": "xcsh.contextPrototype"

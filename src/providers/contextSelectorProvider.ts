@@ -4,15 +4,21 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { joinDetails, presentConnections, presentDestination } from '../commands/contextPresentation';
 import type { ContextManager } from '../config/contextManager';
+import type { XCSHContext } from '../config/contextTypes';
 import { withErrorHandling } from '../utils/errors';
+import type { SubscriptionDashboardProvider } from './subscriptionDashboardProvider';
 
 export class ContextSelectorProvider implements vscode.WebviewViewProvider {
-  constructor(private readonly manager: ContextManager) {}
+  constructor(
+    private readonly manager: ContextManager,
+    private readonly reports: Pick<SubscriptionDashboardProvider, 'showPlan' | 'showQuotas'>,
+  ) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
     const webview = view.webview;
     webview.options = { enableScripts: true, localResourceRoots: [] };
     let activeId: string | undefined;
+    let reportContext: XCSHContext | undefined;
     let pending = false;
     let disposed = false;
     let revision = 0;
@@ -29,6 +35,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
       }
       const connections = presentConnections(profiles);
       activeId = active && connections.has(active.name) ? active.name : undefined;
+      reportContext = activeId ? (active ?? undefined) : undefined;
       available = new Set(connections.keys());
       const options = [...connections].map(([id, connection]) => {
         const managed = id === activeId ? active?.delegatedTenant : undefined;
@@ -44,6 +51,11 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
       await webview.postMessage({
         options,
         activeId,
+        revision: current,
+        hasReports: Boolean(reportContext),
+        reportLabel: vscode.l10n.t('Reports for the selected context'),
+        plan: vscode.l10n.t('Plan'),
+        quotas: vscode.l10n.t('Quotas'),
         pending,
         label: vscode.l10n.t('Workspace context'),
         placeholder: options.length ? vscode.l10n.t('Select a context') : vscode.l10n.t('No saved connections'),
@@ -54,7 +66,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
       if (!message || typeof message !== 'object') {
         return;
       }
-      const { type, profileId } = message as Record<string, unknown>;
+      const { type, profileId, revision: renderedRevision } = message as Record<string, unknown>;
       if (type === 'ready') {
         void refresh();
       } else if (type === 'select') {
@@ -72,6 +84,8 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
             await refresh();
           }
         }, 'Set active context');
+      } else if ((type === 'plan' || type === 'quotas') && !pending && reportContext && renderedRevision === revision) {
+        void (type === 'plan' ? this.reports.showPlan(reportContext) : this.reports.showQuotas(reportContext));
       }
     });
     const changes = this.manager.onDidChangeContext(() => void refresh());
@@ -122,6 +136,22 @@ function selectorHtml(nonce: string): string {
     text-overflow: ellipsis;
   }
   select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  #reports { margin: .25rem 0 0 .5rem; }
+  #reports button {
+    display: block;
+    width: 100%;
+    min-height: 24px;
+    padding: 0 .35rem;
+    border: 0;
+    border-radius: 3px;
+    text-align: start;
+    font: inherit;
+    color: var(--vscode-foreground);
+    background: transparent;
+  }
+  #reports button:enabled:hover { background: var(--vscode-list-hoverBackground); }
+  #reports button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  #reports button:disabled { color: var(--vscode-disabledForeground); }
   #status { margin: .35rem 0 0; color: var(--vscode-descriptionForeground); }
   #status:empty { display: none; }
 </style>
@@ -129,12 +159,21 @@ function selectorHtml(nonce: string): string {
 <body>
   <div class="field"><select id="context" disabled></select></div>
   <p id="status" role="status"></p>
+  <div id="reports" role="group" hidden>
+    <button id="plan" type="button"></button>
+    <button id="quotas" type="button"></button>
+  </div>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const select = document.getElementById('context');
   const status = document.getElementById('status');
+  const reports = document.getElementById('reports');
+  const plan = document.getElementById('plan');
+  const quotas = document.getElementById('quotas');
+  let revision;
   select.addEventListener('change', () => {
     select.disabled = true;
+    plan.disabled = quotas.disabled = true;
     vscode.postMessage({ type: 'select', profileId: select.value });
   });
   window.addEventListener('message', ({ data }) => {
@@ -145,7 +184,15 @@ function selectorHtml(nonce: string): string {
     select.setAttribute('aria-label', data.label);
     select.disabled = data.pending || !data.options.length;
     status.textContent = data.status;
+    revision = data.revision;
+    reports.hidden = !data.hasReports;
+    reports.setAttribute('aria-label', data.reportLabel);
+    plan.textContent = data.plan;
+    quotas.textContent = data.quotas;
+    plan.disabled = quotas.disabled = data.pending;
   });
+  plan.addEventListener('click', () => vscode.postMessage({ type: 'plan', revision }));
+  quotas.addEventListener('click', () => vscode.postMessage({ type: 'quotas', revision }));
   vscode.postMessage({ type: 'ready' });
 </script>
 </body>

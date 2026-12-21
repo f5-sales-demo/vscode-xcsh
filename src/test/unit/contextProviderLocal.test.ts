@@ -2,6 +2,7 @@
 
 import * as vscode from 'vscode';
 import type { ContextManager } from '../../config/contextManager';
+import type { XCSHContext } from '../../config/contextTypes';
 import { ContextSelectorProvider } from '../../providers/contextSelectorProvider';
 
 const a = {
@@ -16,9 +17,9 @@ const managed = {
   delegatedTenant: { tenantId: 'managed-1', routeName: 'managed-demo' },
 };
 
-async function scenario() {
+async function scenario(active: XCSHContext | null = managed) {
   const manager = {
-    getActiveContext: jest.fn().mockResolvedValue(managed),
+    getActiveContext: jest.fn().mockResolvedValue(active),
     getContexts: jest.fn().mockResolvedValue([a, b]),
     onDidChangeContext: jest.fn().mockReturnValue({ dispose: jest.fn() }),
   };
@@ -27,14 +28,19 @@ async function scenario() {
     postMessage: jest.fn().mockResolvedValue(true),
   };
   const view = { webview, onDidDispose: jest.fn() };
-  new ContextSelectorProvider(manager as unknown as ContextManager).resolveWebviewView(
+  const reports = {
+    showPlan: jest.fn().mockResolvedValue(undefined),
+    showQuotas: jest.fn().mockResolvedValue(undefined),
+  };
+  new ContextSelectorProvider(manager as unknown as ContextManager, reports).resolveWebviewView(
     view as unknown as vscode.WebviewView,
   );
-  const receive = (type: string, profileId?: string) =>
-    webview.onDidReceiveMessage.mock.calls[0]?.[0]({ type, profileId });
+  const receive = (type: string, profileId?: string, revision?: number) =>
+    webview.onDidReceiveMessage.mock.calls[0]?.[0]({ type, profileId, revision });
+  const changed = () => manager.onDidChangeContext.mock.calls[0]?.[0]();
   receive('ready');
   await new Promise(setImmediate);
-  return { manager, receive, state: () => webview.postMessage.mock.lastCall?.[0] };
+  return { manager, receive, changed, reports, state: () => webview.postMessage.mock.lastCall?.[0] };
 }
 
 test('the dropdown labels the delegated connection and distinguishes profiles that share an origin', async () => {
@@ -61,4 +67,32 @@ test('only an available connection invokes activation and cancellation restores 
   expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(1);
   expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.setActiveContext', a.name);
   expect(state()).toMatchObject({ activeId: b.name, pending: false });
+});
+
+test.each([null, { ...a, name: 'environment' }])(
+  'Plan and Quotas stay hidden without a selected profile (%#)',
+  async (active) => {
+    const { receive, state, reports } = await scenario(active);
+    expect(state()).toMatchObject({ hasReports: false });
+    receive('plan', undefined, state()?.revision);
+    receive('quotas', undefined, state()?.revision);
+    expect(reports.showPlan).not.toHaveBeenCalled();
+    expect(reports.showQuotas).not.toHaveBeenCalled();
+  },
+);
+
+test('report actions use the displayed verified tenant and reject events from a stale selector', async () => {
+  const { manager, receive, changed, state, reports } = await scenario();
+  expect(state()).toMatchObject({ hasReports: true });
+  const revision = state()?.revision;
+  receive('plan', undefined, revision);
+  expect(reports.showPlan).toHaveBeenCalledWith(managed);
+  const anotherTenant = { ...managed, delegatedTenant: { tenantId: 'managed-2', routeName: 'managed-other' } };
+  manager.getActiveContext.mockResolvedValue(anotherTenant);
+  changed();
+  receive('quotas', undefined, revision);
+  expect(reports.showQuotas).not.toHaveBeenCalled();
+  await new Promise(setImmediate);
+  receive('quotas', undefined, state()?.revision);
+  expect(reports.showQuotas).toHaveBeenCalledWith(anotherTenant);
 });

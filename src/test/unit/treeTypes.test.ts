@@ -19,18 +19,6 @@ describe('TreeItemContext', () => {
     expect(TreeItemContext.RESOURCE).toBe('resource');
   });
 
-  it('should have SUBSCRIPTION_GROUP context', () => {
-    expect(TreeItemContext.SUBSCRIPTION_GROUP).toBe('subscriptionGroup');
-  });
-
-  it('should have SUBSCRIPTION_PLAN context', () => {
-    expect(TreeItemContext.SUBSCRIPTION_PLAN).toBe('subscriptionPlan');
-  });
-
-  it('should have SUBSCRIPTION_QUOTAS context', () => {
-    expect(TreeItemContext.SUBSCRIPTION_QUOTAS).toBe('subscriptionQuotas');
-  });
-
   it('should have ERROR context', () => {
     expect(TreeItemContext.ERROR).toBe('error');
   });
@@ -51,10 +39,7 @@ describe('TreeItemContext', () => {
     expect(keys).toContain('CATEGORY');
     expect(keys).toContain('RESOURCE_TYPE');
     expect(keys).toContain('RESOURCE');
-    expect(keys).toContain('SUBSCRIPTION_GROUP');
-    expect(keys).toContain('SUBSCRIPTION_PLAN');
-    expect(keys).toContain('SUBSCRIPTION_QUOTAS');
     expect(keys).toContain('ERROR');
-    expect(keys).toHaveLength(9);
+    expect(keys).toHaveLength(6);
   });
 });

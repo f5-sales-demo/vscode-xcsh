@@ -22,8 +22,6 @@
   "config.xcsh.panelMode.terminal": "Classic CLI terminal experience",
   "view.profiles.name": "Contexts",
   "view.profiles.contextualTitle": "xcsh Contexts",
-  "view.subscription.name": "Subscription",
-  "view.subscription.contextualTitle": "xcsh Subscription",
   "view.explorer.name": "Resources",
   "view.explorer.contextualTitle": "xcsh Resources",
   "view.cloudStatus.name": "Cloud Status",

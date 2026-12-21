@@ -6,6 +6,7 @@
 
 import * as vscode from 'vscode';
 import { getAddonSchemaInfo } from '../api/addonCatalog';
+import type { XCSHClient } from '../api/client';
 import {
   type AccessStatus,
   type AddonService,
@@ -19,129 +20,134 @@ import {
   type QuotaUsage,
 } from '../api/subscription';
 import type { ContextManager } from '../config/contextManager';
+import { activeContextLocator, type XCSHContext } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
 import { escapeHtml, getNonce, getWebviewBaseStyles } from '../utils/panelBaseStyles';
 import { getToolbarIconSvg } from '../utils/xcshIcons';
 
 const logger = getLogger();
 
-/**
- * Provider for subscription-related webview panels
- */
-export class SubscriptionDashboardProvider {
-  private planPanel: vscode.WebviewPanel | undefined;
-  private quotasPanel: vscode.WebviewPanel | undefined;
+type ReportKind = 'plan' | 'quotas';
 
-  constructor(private readonly contextManager: ContextManager) {}
+interface ReportPanel {
+  panel: vscode.WebviewPanel;
+  scope: XCSHContext;
+}
 
-  /**
-   * Show the Plan dashboard
-   */
-  async showPlan(profileName: string): Promise<void> {
+function sameSubscriptionTenant(a: XCSHContext, b: XCSHContext): boolean {
+  return (
+    activeContextLocator(a) === activeContextLocator(b) &&
+    a.delegatedTenant?.routeName === b.delegatedTenant?.routeName &&
+    a.apiToken === b.apiToken
+  );
+}
+
+export class SubscriptionDashboardProvider implements vscode.Disposable {
+  private readonly panels: Partial<Record<ReportKind, ReportPanel>> = {};
+  private readonly scopeSubscription: vscode.Disposable;
+  private revision = 0;
+
+  constructor(private readonly contextManager: ContextManager) {
+    this.scopeSubscription = contextManager.onDidChangeContext(() => void this.updatePanels());
+  }
+
+  async showPlan(scope: XCSHContext): Promise<void> {
     try {
       logger.debug('subscription.operation.started');
-
-      const client = await this.contextManager.getClient(profileName);
+      const client = await this.contextManager.getClient(scope.name, scope);
       const planInfo = await getCurrentPlan(client);
-
-      // Get available addons (not included in plan)
       const availableAddons = planInfo.allowedAddonServices.filter(
         (addon) => !planInfo.includedAddonServices.some((inc) => inc.name === addon.name),
       );
-
-      // Fetch access statuses for available addons
-      const accessStatuses = await this.getAddonAccessStatuses(profileName, availableAddons);
-
-      if (this.planPanel) {
-        this.planPanel.reveal(vscode.ViewColumn.Beside);
-      } else {
-        this.planPanel = vscode.window.createWebviewPanel(
-          'xcshPlanDashboard',
-          vscode.l10n.t('Subscription Plan'),
-          vscode.ViewColumn.Beside,
-          {
-            enableScripts: true,
-            retainContextWhenHidden: true,
-            localResourceRoots: [],
-          },
-        );
-
-        this.planPanel.onDidDispose(() => {
-          this.planPanel = undefined;
-        });
-
-        // Handle webview messages
-        this.planPanel.webview.onDidReceiveMessage(
-          async (message: { command: string; addonName?: string; addonDisplayName?: string }) => {
-            if (message.command === 'refresh') {
-              await this.showPlan(profileName);
-            } else if (message.command === 'activateAddon' && message.addonName) {
-              await this.handleActivateAddon(
-                message.addonName,
-                message.addonDisplayName || message.addonName,
-                profileName,
-              );
-            }
-          },
-        );
-      }
-
-      this.planPanel.webview.html = this.getPlanWebviewContent(planInfo, accessStatuses);
+      const accessStatuses = await this.getAddonAccessStatuses(client, availableAddons);
+      this.contextManager.assertActiveContext(scope);
+      const panel = this.openReport('plan', scope);
+      panel.webview.html = this.getPlanWebviewContent(planInfo, accessStatuses, panel.webview.cspSource);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('subscription.operation.failed');
-      void vscode.window.showErrorMessage(`Failed to load subscription plan: ${message}`);
+      if ((await this.contextManager.getActiveContext()) === scope) {
+        logger.error('subscription.operation.failed');
+        void vscode.window.showErrorMessage(vscode.l10n.t('Failed to load subscription plan: {0}', String(error)));
+      }
     }
   }
 
-  /**
-   * Show the Quotas dashboard
-   */
-  async showQuotas(profileName: string): Promise<void> {
+  async showQuotas(scope: XCSHContext): Promise<void> {
     try {
       logger.debug('subscription.operation.started');
-
-      const client = await this.contextManager.getClient(profileName);
+      const client = await this.contextManager.getClient(scope.name, scope);
       const quotaUsage = await getQuotaUsage(client, 'system');
-
-      if (this.quotasPanel) {
-        this.quotasPanel.reveal(vscode.ViewColumn.Beside);
-      } else {
-        this.quotasPanel = vscode.window.createWebviewPanel(
-          'xcshQuotasDashboard',
-          vscode.l10n.t('Quota Usage'),
-          vscode.ViewColumn.Beside,
-          {
-            enableScripts: true,
-            retainContextWhenHidden: true,
-            localResourceRoots: [],
-          },
-        );
-
-        this.quotasPanel.onDidDispose(() => {
-          this.quotasPanel = undefined;
-        });
-
-        // Handle refresh message
-        this.quotasPanel.webview.onDidReceiveMessage(async (message: { command: string }) => {
-          if (message.command === 'refresh') {
-            await this.showQuotas(profileName);
-          }
-        });
-      }
-
-      this.quotasPanel.webview.html = this.getQuotasWebviewContent(quotaUsage);
+      this.contextManager.assertActiveContext(scope);
+      const panel = this.openReport('quotas', scope);
+      panel.webview.html = this.getQuotasWebviewContent(quotaUsage, panel.webview.cspSource);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('subscription.operation.failed');
-      void vscode.window.showErrorMessage(`Failed to load quota usage: ${message}`);
+      if ((await this.contextManager.getActiveContext()) === scope) {
+        logger.error('subscription.operation.failed');
+        void vscode.window.showErrorMessage(vscode.l10n.t('Failed to load quota usage: {0}', String(error)));
+      }
+    }
+  }
+
+  private openReport(kind: ReportKind, scope: XCSHContext): vscode.WebviewPanel {
+    const current = this.panels[kind];
+    if (current && sameSubscriptionTenant(current.scope, scope)) {
+      current.scope = scope;
+      current.panel.reveal(vscode.ViewColumn.Beside);
+      return current.panel;
+    }
+    current?.panel.dispose();
+
+    const isPlan = kind === 'plan';
+    const panel = vscode.window.createWebviewPanel(
+      isPlan ? 'xcshPlanDashboard' : 'xcshQuotasDashboard',
+      isPlan ? vscode.l10n.t('Subscription Plan') : vscode.l10n.t('Quota Usage'),
+      vscode.ViewColumn.Beside,
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
+    );
+    const report = { panel, scope };
+    this.panels[kind] = report;
+    panel.onDidDispose(() => {
+      if (this.panels[kind] === report) {
+        delete this.panels[kind];
+      }
+    });
+    panel.webview.onDidReceiveMessage(
+      async (message: { command: string; addonName?: string; addonDisplayName?: string }) => {
+        if (this.panels[kind] !== report) {
+          return;
+        }
+        if (message.command === 'refresh') {
+          await (isPlan ? this.showPlan(report.scope) : this.showQuotas(report.scope));
+        } else if (isPlan && message.command === 'activateAddon' && message.addonName) {
+          await this.handleActivateAddon(
+            message.addonName,
+            message.addonDisplayName || message.addonName,
+            report.scope,
+          );
+        }
+      },
+    );
+    return panel;
+  }
+
+  private async updatePanels(): Promise<void> {
+    const revision = ++this.revision;
+    const scope = await this.contextManager.getActiveContext();
+    if (revision !== this.revision) {
+      return;
+    }
+    for (const report of Object.values(this.panels)) {
+      if (scope && sameSubscriptionTenant(report.scope, scope)) {
+        report.scope = scope;
+      } else {
+        report.panel.dispose();
+      }
     }
   }
 
   /**
    * Handle addon activation request from webview
    */
-  private async handleActivateAddon(addonName: string, addonDisplayName: string, profileName: string): Promise<void> {
+  private async handleActivateAddon(addonName: string, addonDisplayName: string, scope: XCSHContext): Promise<void> {
     // Show confirmation dialog
     const confirm = await vscode.window.showInformationMessage(
       `Activate "${addonDisplayName}"?\n\nThis will create a pending subscription request. Activation may require approval from F5 support.`,
@@ -155,7 +161,7 @@ export class SubscriptionDashboardProvider {
     }
 
     try {
-      const client = await this.contextManager.getClient(profileName);
+      const client = await this.contextManager.getClient(scope.name, scope);
 
       await vscode.window.withProgress(
         {
@@ -174,7 +180,7 @@ export class SubscriptionDashboardProvider {
       );
 
       // Refresh the dashboard to show updated status
-      await this.showPlan(profileName);
+      await this.showPlan(scope);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error('subscription.operation.failed');
@@ -185,43 +191,29 @@ export class SubscriptionDashboardProvider {
   /**
    * Get access status for available addons
    */
-  private async getAddonAccessStatuses(
-    profileName: string,
-    addons: AddonService[],
-  ): Promise<Map<string, AccessStatus>> {
-    const accessStatuses = new Map<string, AccessStatus>();
-
-    try {
-      const client = await this.contextManager.getClient(profileName);
-
-      // Fetch access status for each addon in parallel
-      const statusPromises = addons.map(async (addon) => {
+  private async getAddonAccessStatuses(client: XCSHClient, addons: AddonService[]): Promise<Map<string, AccessStatus>> {
+    const statuses = await Promise.all(
+      addons.map(async (addon): Promise<[string, AccessStatus]> => {
         try {
           const status = await getAddonActivationStatus(client, addon.name);
-          return { name: addon.name, accessStatus: status.accessStatus || 'AS_AC_ALLOWED' };
+          return [addon.name, status.accessStatus || 'AS_AC_ALLOWED'];
         } catch {
-          return { name: addon.name, accessStatus: 'AS_AC_ALLOWED' as AccessStatus };
+          return [addon.name, 'AS_AC_ALLOWED'];
         }
-      });
-
-      const statuses = await Promise.all(statusPromises);
-      statuses.forEach(({ name, accessStatus }) => {
-        accessStatuses.set(name, accessStatus);
-      });
-    } catch (error) {
-      void error;
-      logger.warn('subscription.operation.failed');
-    }
-
-    return accessStatuses;
+      }),
+    );
+    return new Map(statuses);
   }
 
   /**
    * Generate Plan dashboard HTML
    */
-  private getPlanWebviewContent(planInfo: PlanInfo, accessStatuses: Map<string, AccessStatus>): string {
+  private getPlanWebviewContent(
+    planInfo: PlanInfo,
+    accessStatuses: Map<string, AccessStatus>,
+    cspSource: string,
+  ): string {
     const nonce = getNonce();
-    const cspSource = this.planPanel?.webview.cspSource;
 
     const tierBadge =
       planInfo.tier === 'advanced'
@@ -255,7 +247,7 @@ export class SubscriptionDashboardProvider {
       <span class="resource-name">${vscode.l10n.t('Plan')}</span>
     </div>
     <div class="toolbar-right">
-      <button class="refresh-btn" onclick="refresh()">⟳ ${vscode.l10n.t('Refresh')}</button>
+      <button type="button" class="refresh-btn">⟳ ${vscode.l10n.t('Refresh')}</button>
     </div>
   </div>
 
@@ -302,16 +294,16 @@ export class SubscriptionDashboardProvider {
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
 
-    function refresh() {
+    document.querySelector('.refresh-btn').addEventListener('click', () => {
       vscode.postMessage({ command: 'refresh' });
-    }
+    });
 
-    function activateAddon(addonName, addonDisplayName) {
-      vscode.postMessage({
+    for (const button of document.querySelectorAll('button[data-addon-name]')) {
+      button.addEventListener('click', () => vscode.postMessage({
         command: 'activateAddon',
-        addonName: addonName,
-        addonDisplayName: addonDisplayName
-      });
+        addonName: button.dataset.addonName,
+        addonDisplayName: button.dataset.addonDisplayName,
+      }));
     }
   </script>
 </body>
@@ -467,7 +459,7 @@ export class SubscriptionDashboardProvider {
         `;
       default:
         return `
-          <button class="activate-btn" onclick="activateAddon('${escapedName}', '${escapedDisplayName}')" title="Request activation for this addon">
+          <button type="button" class="activate-btn" data-addon-name="${escapedName}" data-addon-display-name="${escapedDisplayName}" title="Request activation for this addon">
             Activate →
           </button>
         `;
@@ -477,9 +469,8 @@ export class SubscriptionDashboardProvider {
   /**
    * Generate Quotas dashboard HTML
    */
-  private getQuotasWebviewContent(quotaUsage: QuotaUsage): string {
+  private getQuotasWebviewContent(quotaUsage: QuotaUsage, cspSource: string): string {
     const nonce = getNonce();
-    const cspSource = this.quotasPanel?.webview.cspSource;
 
     // Summary tiles reflect OBJECT quotas (comparable integer counts). Resource quotas
     // (floats/large units like vCPU limits) and API rate limits (different units) are not
@@ -511,7 +502,7 @@ export class SubscriptionDashboardProvider {
       <span class="resource-name">${vscode.l10n.t('Quotas')}</span>
     </div>
     <div class="toolbar-right">
-      <button class="refresh-btn" onclick="refresh()">⟳ ${vscode.l10n.t('Refresh')}</button>
+      <button type="button" class="refresh-btn">⟳ ${vscode.l10n.t('Refresh')}</button>
     </div>
   </div>
 
@@ -582,9 +573,9 @@ export class SubscriptionDashboardProvider {
 
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
-    function refresh() {
+    document.querySelector('.refresh-btn').addEventListener('click', () => {
       vscode.postMessage({ command: 'refresh' });
-    }
+    });
   </script>
 </body>
 </html>`;
@@ -1089,7 +1080,10 @@ export class SubscriptionDashboardProvider {
    * Dispose of all webview panels
    */
   dispose(): void {
-    this.planPanel?.dispose();
-    this.quotasPanel?.dispose();
+    this.revision++;
+    this.scopeSubscription.dispose();
+    for (const report of Object.values(this.panels)) {
+      report.panel.dispose();
+    }
   }
 }
