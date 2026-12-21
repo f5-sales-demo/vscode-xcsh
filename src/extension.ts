@@ -69,6 +69,13 @@ export function activate(context: vscode.ExtensionContext): void {
     ]);
   };
   void updateContextViews();
+  context.subscriptions.push(
+    vscode.commands.registerCommand('xcsh.openResources', async () => {
+      // Apply the view's when-clause before trying to focus it from a new workspace.
+      await updateContextViews();
+      await vscode.commands.executeCommand('xcsh.explorer.focus');
+    }),
+  );
 
   // Initialize F5 XC file system provider for editing resources
   const fsProvider = new XCSHFileSystemProvider(contextManager, () => {

@@ -88,7 +88,7 @@ test('a missing exact recent scope can open Resources without applying a fallbac
       1,
       expect.any(AbortSignal),
     );
-    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.explorer.focus');
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.openResources');
     expect(manager.applyExactScope).not.toHaveBeenCalled();
   } finally {
     dispose();

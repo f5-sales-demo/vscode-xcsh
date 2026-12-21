@@ -729,7 +729,7 @@ export class ScopeController {
       (signal) => this.manager.stageNamespaceSelection(source, target, namespace, this.generation, signal),
       () => {
         this.dispose();
-        void vscode.commands.executeCommand('xcsh.explorer.focus');
+        void vscode.commands.executeCommand('xcsh.openResources');
       },
       (error) => this.scopeError(error, target, namespace),
     );
