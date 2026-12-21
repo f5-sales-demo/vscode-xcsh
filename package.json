@@ -237,7 +237,7 @@
           "id": "xcsh.explorer",
           "name": "%view.explorer.name%",
           "contextualTitle": "%view.explorer.contextualTitle%",
-          "when": "xcsh.hasActiveContext"
+          "when": "xcsh.hasActiveContext || xcsh.hasPendingNamespace"
         },
         {
           "id": "xcsh.cloudStatus",

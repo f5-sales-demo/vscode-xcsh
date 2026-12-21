@@ -58,12 +58,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const subscriptionProvider = new SubscriptionProvider(contextManager);
   const cloudStatusDashboardProvider = new CloudStatusDashboardProvider(contextManager);
 
-  // Set context for active context to control view visibility
-  const updateHasActiveContext = async () => {
-    const hasActive = (await contextManager.getActiveContext()) !== null;
-    void vscode.commands.executeCommand('setContext', 'xcsh.hasActiveContext', hasActive);
+  const updateContextViews = async () => {
+    const [active, pending] = await Promise.all([
+      contextManager.getActiveContext(),
+      contextManager.getNamespaceSelectionContext(true),
+    ]);
+    await Promise.all([
+      vscode.commands.executeCommand('setContext', 'xcsh.hasActiveContext', Boolean(active)),
+      vscode.commands.executeCommand('setContext', 'xcsh.hasPendingNamespace', Boolean(pending)),
+    ]);
   };
-  void updateHasActiveContext();
+  void updateContextViews();
 
   // Initialize F5 XC file system provider for editing resources
   const fsProvider = new XCSHFileSystemProvider(contextManager, () => {
@@ -302,7 +307,7 @@ export function activate(context: vscode.ExtensionContext): void {
     contextProvider.refresh();
     explorerProvider.refresh();
     subscriptionProvider.refresh();
-    void updateHasActiveContext();
+    void updateContextViews();
   });
 
   // Activate xcsh shell assistant integration
