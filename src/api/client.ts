@@ -478,28 +478,6 @@ export class XCSHClient {
   }
 
   /**
-   * Find a Regional Edge site by site code
-   * Site codes appear in the site name (e.g., "ves-io-dc12-res" contains "dc12")
-   * Note: F5-managed Regional Edge sites are visible in LIST but not accessible via GET
-   */
-  async findRegionalEdgeBySiteCode(siteCode: string): Promise<Site | undefined> {
-    const allSites = await this.getSites();
-
-    // Helper to get site name from root level or metadata
-    const getSiteName = (site: Site): string | undefined => {
-      const siteObj = site as unknown as Record<string, unknown>;
-      return (siteObj.name as string) || site.metadata?.name;
-    };
-
-    // Find sites with the matching code in their name
-    const lowerCode = siteCode.toLowerCase();
-    return allSites.find((site) => {
-      const name = getSiteName(site);
-      return name?.toLowerCase().includes(lowerCode);
-    });
-  }
-
-  /**
    * Check if the current user has permission to perform API operations.
    * Uses the evaluate-api-access endpoint for RBAC pre-checking.
    *
