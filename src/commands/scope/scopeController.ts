@@ -20,6 +20,7 @@ import {
   type VerifiedScopeHistoryEntry,
 } from '../../config/contextManager';
 import type { XCSHContext } from '../../config/contextTypes';
+import type { ProfileDraft } from '../contextAddWizard';
 import { credentialValidationFailureMessage } from '../contextCredentialValidation';
 import {
   type ConnectionPresentation,
@@ -33,6 +34,7 @@ import {
   presentRecentScope,
   profileDetails,
 } from '../contextPresentation';
+import { pickNamespace } from '../namespacePicker';
 import { EditorScopeView } from './editorScopeView';
 import { promptScopeToken, QuickScopeView } from './quickScopeView';
 import type { ScopeRow, ScopeScreen, ScopeView } from './scopeView';
@@ -44,8 +46,8 @@ type Screen = Omit<ScopeScreen, 'title' | 'total'>;
 export class ScopeController {
   private readonly lifetime = new AbortController();
   private readonly view: ScopeView;
-  private readonly title: string;
-  private readonly total: number;
+  private title: string;
+  private total: number;
   private readonly complete: () => void;
   readonly closed: Promise<void>;
   private request?: AbortController;
@@ -60,7 +62,7 @@ export class ScopeController {
   private tenant?: ScopeTenant;
   private namespace = '';
   private search = '';
-  private savedId?: string;
+  private namespaceFollowup?: XCSHContext;
   private returnToProfiles?: () => void;
   private returnToTenant?: () => void;
 
@@ -71,7 +73,7 @@ export class ScopeController {
     private readonly direct: boolean,
   ) {
     this.title = mode === 'create' ? vscode.l10n.t('Create Profile') : vscode.l10n.t('Apply Context');
-    this.total = mode === 'create' ? 5 : 4;
+    this.total = mode === 'create' ? 3 : 4;
     let complete = () => {};
     this.closed = new Promise<void>((resolve) => {
       complete = resolve;
@@ -104,6 +106,9 @@ export class ScopeController {
         }
       }
       await this.closed;
+      if (this.namespaceFollowup) {
+        await pickNamespace(this.manager, true, this.namespaceFollowup);
+      }
     } finally {
       this.dispose();
     }
@@ -242,15 +247,82 @@ export class ScopeController {
         if (duplicates.length) {
           throw new DuplicateContextError(duplicates);
         }
-        return { name: '', apiUrl, apiToken, defaultNamespace: 'default', delegatedAccess: true as const };
+        return { apiUrl, apiToken };
       },
-      (profile) => {
-        this.setProfile(profile, { kind: 'draft', context: profile }, () => this.enterToken());
-        this.setTenant(OPERATING);
-        this.checkNamespace('default');
-      },
+      (draft) => this.reviewConnection(draft),
       (error) => this.creationError(error),
     );
+  }
+
+  private reviewConnection(draft: ProfileDraft): void {
+    const { label, detail } = presentConnection({ name: '', apiUrl: draft.apiUrl });
+    this.show({
+      step: this.total,
+      prompt: vscode.l10n.t('Review the verified connection.'),
+      rows: [
+        {
+          label: vscode.l10n.t('Create and Apply · {0}', label),
+          detail,
+          action: () => this.createConnection(draft),
+        },
+      ],
+      back: () => this.enterToken(),
+    });
+  }
+
+  private createConnection(draft: ProfileDraft): void {
+    let savedId: string | undefined;
+    void this.work(
+      { step: this.total, prompt: vscode.l10n.t('Saving and applying the profile…') },
+      async (signal) => {
+        const name = await this.manager.saveScopeDraft(draft, this.generation, signal);
+        savedId = name;
+        this.token = '';
+        if (signal.aborted) {
+          void vscode.window.showWarningMessage(vscode.l10n.t('Profile saved. Apply Context to use the connection.'));
+          signal.throwIfAborted();
+        }
+        const { context, raw } = this.manager.reviewContext(name);
+        if (context.apiUrl !== draft.apiUrl || context.apiToken !== draft.apiToken) {
+          throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
+        }
+        // A verified initial namespace enables the workspace binding before the user selects another one.
+        await this.manager.applyExactScope({ profileId: name, raw }, OPERATING, 'default', this.generation, signal);
+        const active = await this.manager.getActiveContext();
+        return active?.name === name && active.apiUrl === draft.apiUrl && !active.delegatedTenant ? active : undefined;
+      },
+      (active) => {
+        this.namespaceFollowup = active;
+        this.dispose();
+      },
+      (error) => {
+        const name = savedId;
+        if (!name) {
+          this.creationError(error);
+          return;
+        }
+        this.show({
+          step: this.total,
+          prompt: vscode.l10n.t('Profile saved. The connection could not be applied.'),
+          status: this.message(error, vscode.l10n.t('Could not apply the saved connection.')),
+          error: true,
+          rows: [
+            {
+              label: vscode.l10n.t('Open saved connection'),
+              action: () => {
+                this.startApplyFlow();
+                this.restartApply(name);
+              },
+            },
+          ],
+        });
+      },
+    );
+  }
+
+  private startApplyFlow(): void {
+    this.title = vscode.l10n.t('Apply Context');
+    this.total = 4;
   }
 
   private creationError(error: unknown): void {
@@ -264,7 +336,12 @@ export class ScopeController {
           detail: connection.detail,
           action: () => {
             this.token = '';
-            this.openProfile(profileId, () => this.enterToken());
+            this.startApplyFlow();
+            this.openProfile(profileId, () => {
+              this.title = vscode.l10n.t('Create Profile');
+              this.total = 3;
+              this.enterToken();
+            });
           },
         })),
         back: () => this.enterToken(),
@@ -362,7 +439,7 @@ export class ScopeController {
     render('');
   }
 
-  private restartApply(): void {
+  private restartApply(profileId?: string): void {
     void this.work(
       { step: 1, prompt: vscode.l10n.t('Loading saved profiles…') },
       async (signal) => {
@@ -372,7 +449,11 @@ export class ScopeController {
       ({ generation, active }) => {
         this.generation = generation;
         this.active = active;
-        this.pickProfile();
+        if (profileId) {
+          this.openProfile(profileId, () => this.pickProfile());
+        } else {
+          this.pickProfile();
+        }
       },
       () => this.pickProfile(vscode.l10n.t('Could not read the workspace selection.')),
     );
@@ -381,7 +462,7 @@ export class ScopeController {
   private openProfile(profileId: string, back: () => void): void {
     try {
       const { context, raw } = this.manager.reviewContext(profileId);
-      this.setProfile(context, { kind: 'saved', profileId, raw }, back);
+      this.setProfile(context, { profileId, raw }, back);
       this.pickTenant();
     } catch {
       this.pickProfile(vscode.l10n.t('The saved profile is unavailable. Select another profile.'));
@@ -403,7 +484,7 @@ export class ScopeController {
     const { selection, routeName } = entry;
     try {
       const { context, raw } = this.manager.reviewContext(selection.profileId);
-      this.setProfile(context, { kind: 'saved', profileId: selection.profileId, raw }, () => this.pickProfile());
+      this.setProfile(context, { profileId: selection.profileId, raw }, () => this.pickProfile());
       if (context.apiUrl !== selection.origin || (selection.tenant.kind === 'managed' && !routeName)) {
         this.pickTenant(vscode.l10n.t('Review the destination for this recent scope.'));
         return;
@@ -663,16 +744,12 @@ export class ScopeController {
       namespace,
       prepared.operatingTenantFullName,
     );
-    const action =
-      this.source?.kind === 'draft'
-        ? vscode.l10n.t('Create and Apply · {0}', destination.label)
-        : vscode.l10n.t('Apply · {0}', destination.label);
     this.show({
       step: this.total,
       prompt: vscode.l10n.t('Review the verified workspace destination.'),
       rows: [
         {
-          label: action,
+          label: vscode.l10n.t('Apply · {0}', destination.label),
           detail: destination.detail,
           action: () => this.apply(namespace, prepared),
         },
@@ -700,96 +777,25 @@ export class ScopeController {
         prompt: vscode.l10n.t('Applying the scope…'),
         summary: this.destination(profile, tenant, namespace),
       },
-      async (signal) => {
-        if (source.kind === 'saved') {
-          return prepared
-            ? prepared.apply(signal)
-            : this.manager.applyExactScope(source, tenant, namespace, this.generation, signal);
-        }
-        const name = await this.manager.saveScopeDraft(
-          { ...profile, defaultNamespace: namespace },
-          this.generation,
-          signal,
-        );
-        this.savedId = name;
-        this.token = '';
-        if (signal.aborted) {
-          void vscode.window.showWarningMessage(
-            vscode.l10n.t('Profile saved. Apply Context to select its workspace scope.'),
-          );
-          signal.throwIfAborted();
-        }
-        const { context, raw } = this.manager.reviewContext(name);
-        if (context.apiUrl !== profile.apiUrl || context.apiToken !== profile.apiToken) {
-          throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
-        }
-        this.profile = context;
-        this.source = { kind: 'saved', profileId: name, raw };
-        return this.manager.applyExactScope(
-          this.source,
-          tenant,
-          namespace,
-          this.generation,
-          signal,
-          prepared?.operatingTenantFullName,
-        );
-      },
+      (signal) =>
+        prepared
+          ? prepared.apply(signal)
+          : this.manager.applyExactScope(source, tenant, namespace, this.generation, signal),
       (changed) => {
         void vscode.window.showInformationMessage(
-          this.savedId === this.profile?.name
-            ? vscode.l10n.t('Profile saved and workspace scope applied.')
-            : changed
-              ? vscode.l10n.t('Workspace scope applied.')
-              : vscode.l10n.t('This workspace scope is already active.'),
+          changed
+            ? vscode.l10n.t('Workspace scope applied.')
+            : vscode.l10n.t('This workspace scope is already active.'),
         );
         this.dispose();
       },
-      (error) => {
-        if (source.kind === 'draft' && !this.savedId) {
-          this.creationError(error);
-        } else {
-          this.scopeError(error);
-        }
-      },
+      (error) => this.scopeError(error),
     );
   }
 
   private scopeError(error: unknown): void {
     const status = this.message(error, vscode.l10n.t('Could not verify or apply the selected scope.'));
-    if (this.savedId && (this.profile?.name === this.savedId || this.source?.kind === 'draft')) {
-      this.show({
-        step: this.total,
-        prompt: vscode.l10n.t('Profile saved. The workspace scope could not be applied.'),
-        status,
-        error: true,
-        summary: this.profile && this.destination(this.profile, this.tenant, this.namespace),
-        rows: [
-          {
-            label: vscode.l10n.t('Review again'),
-            action: () => {
-              if (this.source?.kind === 'saved') {
-                this.checkNamespace(this.namespace);
-              } else if (this.savedId) {
-                this.openProfile(this.savedId, () => this.restartApply());
-              }
-            },
-          },
-          {
-            label: vscode.l10n.t('Choose another scope'),
-            action: () => {
-              if (this.source?.kind === 'draft' && this.savedId) {
-                this.openProfile(this.savedId, () => this.restartApply());
-              } else if (error instanceof MissingScopeNamespaceError) {
-                this.loadNamespaces(status, 'default');
-              } else {
-                this.pickTenant();
-              }
-            },
-          },
-        ],
-        back: () => this.restartApply(),
-      });
-    } else if (error instanceof MissingScopeNamespaceError) {
+    if (error instanceof MissingScopeNamespaceError) {
       this.loadNamespaces(status, 'default');
     } else {
       this.show({
@@ -801,9 +807,7 @@ export class ScopeController {
         rows: [
           { label: vscode.l10n.t('Refresh namespaces'), action: () => this.loadNamespaces() },
           { label: vscode.l10n.t('Choose a tenant'), action: () => this.pickTenant() },
-          ...(this.source?.kind === 'saved'
-            ? [{ label: vscode.l10n.t('Choose a profile again'), action: () => this.restartApply() }]
-            : []),
+          { label: vscode.l10n.t('Choose a profile again'), action: () => this.restartApply() },
         ],
         back: this.returnToProfiles,
       });

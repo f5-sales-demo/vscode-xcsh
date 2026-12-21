@@ -3,11 +3,20 @@
 import { isNamespaceName } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
+import type { XCSHContext } from '../config/contextTypes';
 import { buildSelectableNamespaces } from '../tree/xcshExplorer';
 import { showInfo, showWarning } from '../utils/errors';
+import { presentConnection } from './contextPresentation';
 
-export async function pickNamespace(manager: ContextManager, offerCreate = false): Promise<void> {
+export async function pickNamespace(
+  manager: ContextManager,
+  offerCreate = false,
+  expectedScope?: XCSHContext,
+): Promise<void> {
   const scope = await manager.getNamespaceSelectionContext();
+  if (expectedScope && scope !== expectedScope) {
+    return;
+  }
   if (!scope) {
     showWarning(vscode.l10n.t('Select an XC tenant first.'));
     return;
@@ -30,6 +39,7 @@ export async function pickNamespace(manager: ContextManager, offerCreate = false
       items.push({ label: vscode.l10n.t('$(add) Create namespace'), action: 'create' });
     }
     const picked = await vscode.window.showQuickPick(items, {
+      ...(expectedScope && { title: vscode.l10n.t('Select Namespace · {0}', presentConnection(expectedScope).label) }),
       placeHolder: inventory
         ? vscode.l10n.t('Select a namespace for this scope')
         : vscode.l10n.t('Namespace inventory is unavailable. Refresh or enter an exact name.'),

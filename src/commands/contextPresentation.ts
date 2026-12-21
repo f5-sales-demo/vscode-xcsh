@@ -113,7 +113,7 @@ export function matchesContextSearch(keywords: readonly string[], value: string)
   return !query || keywords.some((keyword) => keyword.toLowerCase().includes(query));
 }
 
-export function profileDetails(profile: XCSHContext, scope?: ScopeTenant, namespace?: string): string[] {
+export function profileDetails(profile: ConnectionIdentity, scope?: ScopeTenant, namespace?: string): string[] {
   const tenant =
     scope?.tenant.kind === 'managed' ? presentManagedTenant(scope.routeName, scope.tenant.tenantId) : undefined;
   return [

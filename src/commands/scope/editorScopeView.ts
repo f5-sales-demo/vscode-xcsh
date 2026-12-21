@@ -21,6 +21,7 @@ export class EditorScopeView implements ScopeView {
   }
 
   show(screen: ScopeScreen): void {
+    this.panel.title = screen.title;
     this.screen = screen;
     this.revision++;
     this.render();

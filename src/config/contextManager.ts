@@ -65,9 +65,10 @@ function profileRevision(raw: string): string {
   return createHash('sha256').update(raw).digest('hex');
 }
 
-export type ScopeSource =
-  | { readonly kind: 'saved'; readonly profileId: string; readonly raw: string }
-  | { readonly kind: 'draft'; readonly context: XCSHContext };
+export interface ScopeSource {
+  readonly profileId: string;
+  readonly raw: string;
+}
 
 export interface ScopeTenant {
   readonly tenant: TenantSelection;
@@ -418,9 +419,6 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   private reviewScopeSource(source: ScopeSource, generation: number, signal: AbortSignal) {
     this.assertGeneration(generation, signal);
-    if (source.kind === 'draft') {
-      return { context: source.context, raw: '' };
-    }
     const reviewed = this.reviewContext(source.profileId);
     if (reviewed.raw !== source.raw) {
       throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
@@ -443,7 +441,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       namespace,
     };
     return this.bindScope(context, raw, selection, generation, target.routeName, signal, () => {
-      if (source.kind === 'saved' && this.reviewContext(source.profileId).raw !== raw) {
+      if (this.reviewContext(source.profileId).raw !== raw) {
         throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
       }
     });
@@ -489,19 +487,15 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       selection: profile.selection,
       routeName,
       operatingTenantFullName,
-      apply: (applySignal) => {
-        if (source.kind !== 'saved') {
-          throw new ContextError(vscode.l10n.t('Save the profile before applying its scope.'));
-        }
-        return this.applyExactScope(
+      apply: (applySignal) =>
+        this.applyExactScope(
           source,
           { tenant: profile.selection.tenant, routeName },
           namespace,
           generation,
           applySignal,
           operatingTenantFullName,
-        );
-      },
+        ),
     };
   }
 
@@ -522,7 +516,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
 
   /** Use after approving an exact destination already displayed in the picker. */
   async applyExactScope(
-    source: Extract<ScopeSource, { kind: 'saved' }>,
+    source: ScopeSource,
     target: ScopeTenant,
     namespace: string,
     generation: number,
@@ -788,8 +782,16 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return this.saveNewProfile(context, () => signal?.throwIfAborted(), signal);
   }
 
-  saveScopeDraft(context: XCSHContext, generation: number, signal: AbortSignal): Promise<string> {
-    return this.saveNewProfile(context, () => this.assertGeneration(generation, signal), signal);
+  saveScopeDraft(
+    draft: Pick<XCSHContext, 'apiUrl' | 'apiToken'>,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<string> {
+    return this.saveNewProfile(
+      { ...draft, name: '', defaultNamespace: 'default' },
+      () => this.assertGeneration(generation, signal),
+      signal,
+    );
   }
 
   private async saveNewProfile(context: XCSHContext, assertCurrent: () => void, signal?: AbortSignal): Promise<string> {
