@@ -42,9 +42,10 @@ packaging uses hidden source maps.
 
 Copy authorized canonical profiles into the task store privately before launch.
 Never commit that store, editor logs, screenshots, credentials, or profile
-names. Preserve original profiles and active pointers. A reloaded editor verifies the last workspace selection before enabling XC
-operations. Use separate user-data directories to exercise isolated selections
-against the shared profiles.
+names. Preserve original profiles and active pointers. A reloaded editor
+verifies the last workspace selection before enabling XC operations. Use
+separate user-data directories to exercise isolated selections against the
+shared profiles.
 
 For editor-host tests, set `VSCODE_TEST_EXECUTABLE` to the installed executable
 (`/Applications/Visual Studio Code.app/Contents/MacOS/Code` or
@@ -54,6 +55,26 @@ paths before `npm run test:integration`. `XCSH_EDITOR_API_RECEIPT` optionally
 writes a private capability receipt. Native UI acceptance is a separate gate:
 bind the window and process to the task state, source commit, and artifact hash
 before interaction. Do not operate a pre-existing user window as a task window.
+
+## Context activation acceptance
+
+The discovery decision follows the xcsh `/context` and `/tenant` workflow.
+[xcsh context and namespace flow](https://github.com/f5-sales-demo/xcsh/blob/aaa85387a0ed0bb1338c8ec54e4db652c3defa46/docs/en/f5-distributed-cloud/contexts-namespaces.mdx)
+
+| Entry point                              | Behavior before discovery parity                                                                                        | Expected behavior and acceptance check                                                                                                                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Add Context** and **Create Profile**   | The standard command used a separate picker. The prototypes saved and applied the operating tenant.                     | Save the verified connection before discovery. Exercise plain and delegated creation, duplicate credentials, and Escape after save. The saved profile remains available in **Contexts**.                     |
+| Saved **Contexts** row                   | An operating-or-managed prompt opened before discovery.                                                                 | Plain connections go directly to operating review. A delegated connection shows its operating tenant and managed rows with the first page already loaded.                                                    |
+| **Apply Context** in the Command Palette | Saved rows opened the operating-or-managed prompt.                                                                      | Select a saved connection and confirm the same discovery decision as the tree row.                                                                                                                           |
+| Quick Input and editor prototypes        | The two surfaces exposed the same operating-or-managed prompt.                                                          | On each surface, search by name or ID, load a continuation page, and return with **Change tenant**. Review only shows that action when discovery established a choice.                                       |
+| **Switch Tenant**                        | The command required the saved Delegated Access flag before opening the prompt.                                         | Discover against the active saved profile. Check newly granted and revoked access, retry on failure, and Escape while a request is pending.                                                                  |
+| Recent scopes and workspace reload       | Recent scopes could review the current profile revision. Reload could accept a renamed route or fall back to `default`. | Verify the recorded profile revision and immutable tenant ID and route. Reassign a route and confirm that fresh selection is required. Remove the saved namespace and choose a replacement in **Resources**. |
+
+For newly discovered access, check that review discloses the profile update and
+SCIM retirement. Apply and verify against the updated revision. In the packaged
+VSIX, exercise the authorized operating connections and both managed routes.
+Activate a namespace from **Resources** on each route using read-only XC
+requests, and capture the plain and delegated flows at normal and narrow widths.
 
 ## Kiro chat
 

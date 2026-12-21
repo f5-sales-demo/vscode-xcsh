@@ -77,9 +77,7 @@ export class QuickScopeView implements ScopeView {
       picker.value = '';
     }
     const active = picker.activeItems[0];
-    const items: ScopePickItem[] = screen.summary?.length
-      ? [{ label: screen.summary.join(' · '), alwaysShow: true }]
-      : [];
+    const items: ScopePickItem[] = (screen.summary ?? []).map((label) => ({ label, alwaysShow: true }));
     let group: string | undefined;
     for (const row of screen.rows ?? []) {
       if (row.group && row.group !== group) {

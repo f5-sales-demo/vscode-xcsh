@@ -314,19 +314,21 @@ describe('verified editor contexts', () => {
     expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'app' });
   });
 
-  it('verifies default after confirmed absence and offers a picker if default fails', async () => {
+  it('keeps a missing restored namespace pending until a replacement is chosen', async () => {
     const first = manager();
     const saved = await store.createContext(profile);
     await first.setActiveContext(saved.name);
     await first.setContextNamespace(saved.name, 'app');
-    namespaceRead.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new XCSHApiError(403));
+    namespaceRead.mockClear().mockResolvedValueOnce(undefined);
     const blocked = manager();
     expect(await blocked.getActiveContext()).toBeNull();
-    expect(namespaceRead.mock.calls.slice(-2).map(([name]) => name)).toEqual(['app', 'default']);
+    expect(namespaceRead.mock.calls.map(([name]) => name)).toEqual(['app']);
     await blocked.setContextNamespace(saved.name, 'replacement');
     expect(await blocked.getActiveContext()).toMatchObject({ defaultNamespace: 'replacement' });
     namespaceRead.mockResolvedValueOnce(undefined);
-    expect(await manager().getActiveContext()).toMatchObject({ defaultNamespace: 'default' });
+    const missingAgain = manager();
+    expect(await missingAgain.getActiveContext()).toBeNull();
+    expect(await missingAgain.getNamespaceSelectionContext()).toMatchObject({ defaultNamespace: 'replacement' });
   });
 
   it('rejects late selection and rolls back a failed history write', async () => {
@@ -412,6 +414,100 @@ describe('verified editor contexts', () => {
     expect(await a.getActiveContext()).toBeNull();
     discovered = 'demo';
     expect(await manager().getActiveContext()).toBeNull();
+  });
+
+  it('requires fresh workspace selection when the stored route or profile revision changes', async () => {
+    const saved = await store.createContext({ ...profile, delegatedAccess: true });
+    const value = manager();
+    let route = 'delegate';
+    const tenantId = 'customer-123';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: route } }] })),
+    );
+    await value.setActiveContext(saved.name, { kind: 'managed', tenantId }, route);
+    route = 'renamed';
+    expect(await manager().getActiveContext()).toBeNull();
+    route = 'delegate';
+    expect(await manager().getActiveContext()).toMatchObject({ delegatedTenant: { tenantId, routeName: route } });
+    await value.updateContext(saved.name, { env: { FIXTURE: 'changed' } });
+    expect(await manager().getActiveContext()).toBeNull();
+  });
+
+  function newDelegation() {
+    const tenantId = 'customer-123';
+    const routeName = 'delegate';
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: routeName } }] })),
+    );
+    return { tenant: { kind: 'managed' as const, tenantId }, routeName };
+  }
+
+  it('reviews newly granted delegation and retires SCIM only after an exact approval', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    await value.manageScim(saved.name, 'set', raw, 'fixture-scim-key');
+    const source = { profileId: saved.name, raw };
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(source, target, 'app', generation, signal, true);
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    expect((await value.getActiveContext())?.delegatedTenant).toBeUndefined();
+    await expect(prepared.apply(AbortSignal.abort())).rejects.toThrow();
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    await expect(prepared.apply(signal)).resolves.toBe(true);
+    const reviewed = value.reviewContext(saved.name);
+    expect(reviewed.context.delegatedAccess).toBe(true);
+    expect(reviewed.raw).not.toBe(raw);
+    expect(await manager().getActiveContext()).toMatchObject({
+      delegatedTenant: { routeName: target.routeName, tenantId: target.tenant.tenantId },
+      defaultNamespace: 'app',
+    });
+    await expect(value.manageScim(saved.name, 'validate', reviewed.raw)).rejects.toThrow('No SCIM credential');
+  });
+
+  it('keeps the prior operating scope when delegation fails verification after the approved profile update', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    const prepared = await value.prepareExactScope(
+      { profileId: saved.name, raw },
+      target,
+      'app',
+      generation,
+      signal,
+      true,
+    );
+    namespaceRead.mockResolvedValueOnce({ metadata: { name: 'app' }, spec: {}, description: '' });
+    namespaceRead.mockRejectedValueOnce(new XCSHApiError(403));
+    await expect(prepared.apply(signal)).rejects.toThrow('Could not verify namespace');
+    expect(await value.getActiveContext()).toMatchObject({ name: saved.name, defaultNamespace: 'default' });
+    expect(await manager().getActiveContext()).toMatchObject({ name: saved.name, defaultNamespace: 'default' });
+    expect((await value.getActiveContext())?.delegatedTenant).toBeUndefined();
+  });
+
+  it('can stage a newly delegated destination without writing until a namespace is selected', async () => {
+    const saved = await store.createContext(profile);
+    const value = manager();
+    await value.setActiveContext(saved.name);
+    const { raw } = value.reviewContext(saved.name);
+    const target = newDelegation();
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await value.stageNamespaceSelection({ profileId: saved.name, raw }, target, 'gone', generation, signal, true);
+    expect(value.reviewContext(saved.name).raw).toBe(raw);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.delegatedTenant?.tenantId).toBe(target.tenant.tenantId);
+    await value.setContextNamespace(saved.name, 'app', pending ?? undefined, signal);
+    expect(value.reviewContext(saved.name).context.delegatedAccess).toBe(true);
+    expect((await value.getActiveContext())?.defaultNamespace).toBe('app');
   });
 
   it('rejects stale edits and rotates SCIM ownership with a profile revision', async () => {

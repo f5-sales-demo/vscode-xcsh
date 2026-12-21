@@ -9,11 +9,42 @@ under a UUID in `~/.config/xcsh/contexts/`, or
 `$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
 profiles. Keep the profile files private.
 
-Select a profile to verify and apply it in the current workspace. For a
-Delegated Access profile, choose its operating tenant or a managed tenant.
-The editor remembers the last verified profile, tenant, and namespace for
-each workspace and verifies them on reload. Select a profile again if its
-saved endpoint or tenant is unavailable.
+When you select a saved connection or save a new one, xcsh checks for
+managed tenants. A connection with an empty inventory or without Delegated
+Access goes straight to operating tenant review. When managed tenants are
+available, you can choose the operating tenant or search the managed
+tenants by name or ID. Use **Switch Tenant** to check the active connection
+again.
+
+```mermaid
+flowchart TD
+    A["Select a saved connection"] --> D{"Discover managed tenants"}
+    B["Create a connection"] --> C["Verify credentials and save profile"]
+    C --> D
+    D -->|"Empty inventory or plain profile without delegated access"| O["Verify operating tenant"]
+    D -->|"Managed tenants found"| P["Choose operating or managed tenant"]
+    D -->|"Discovery fails or known delegated access is unavailable"| E["Retry, choose operating tenant, or go back"]
+    E -->|"Retry"| D
+    E -->|"Choose operating"| O
+    P -->|"Operating"| O
+    P -->|"Managed"| M["Verify managed tenant ID and route"]
+    O --> R["Review the verified destination"]
+    M --> R
+    R -->|"Apply and reverify"| S["Resources lists the tenant's namespaces"]
+    R -->|"Namespace unavailable"| T["Select a replacement in Resources"]
+    T --> S
+```
+
+If discovery fails, retry, explicitly choose the operating tenant, or go back.
+Escape leaves the previous scope in use. A newly saved connection remains in
+**Contexts**. When a managed destination requires enabling Delegated Access
+on the saved profile, the review shows the update and explains that applying
+the destination removes any SCIM credential saved for the previous revision.
+
+Recent scopes and workspace reload verify the saved profile revision, tenant,
+route, and namespace. Select the saved connection again if the profile revision
+or managed route changed. If the namespace disappears, select a replacement
+from **Resources**.
 
 ## Manage a connection
 

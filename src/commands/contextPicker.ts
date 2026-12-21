@@ -146,9 +146,7 @@ export class ContextPickerController {
       { label: vscode.l10n.t('Delete'), action: 'delete' },
       { label: vscode.l10n.t('Environment'), action: 'environment' },
       { label: vscode.l10n.t('SCIM'), action: 'scim' },
-      ...(active?.name === name && (context.delegatedAccess || active.delegatedTenant)
-        ? [{ label: vscode.l10n.t('Switch Tenant'), action: 'tenant' }]
-        : []),
+      ...(active?.name === name ? [{ label: vscode.l10n.t('Switch Tenant'), action: 'tenant' }] : []),
     ];
     const picked = await vscode.window.showQuickPick(choices, {
       placeHolder: vscode.l10n.t('Profile actions'),

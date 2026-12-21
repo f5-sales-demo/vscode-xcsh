@@ -6,11 +6,13 @@ import type { ScopeScreen, ScopeView } from './scopeView';
 
 export class EditorScopeView implements ScopeView {
   private readonly panel: vscode.WebviewPanel;
+  private readonly cancel: () => void;
   private screen?: ScopeScreen;
   private revision = 0;
   private ready = false;
 
   constructor(title: string, cancel: () => void) {
+    this.cancel = cancel;
     this.panel = vscode.window.createWebviewPanel('xcsh.scopePrototype', title, vscode.ViewColumn.Active, {
       enableScripts: true,
       localResourceRoots: [],
@@ -80,7 +82,9 @@ export class EditorScopeView implements ScopeView {
     if (revision !== this.revision) {
       return;
     }
-    if (type === 'back') {
+    if (type === 'cancel') {
+      this.cancel();
+    } else if (type === 'back') {
       screen.back?.();
     } else if (type === 'row' && Number.isInteger(index) && typeof index === 'number') {
       screen.rows?.[index]?.action?.();
@@ -158,6 +162,10 @@ function editorHtml(nonce: string): string {
   };
   field.oninput = () => send(model.search ? 'search' : 'input', { value: field.value });
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      send('cancel');
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const buttons = Array.from(byId('rows').querySelectorAll('button'));
     const index = buttons.indexOf(document.activeElement);

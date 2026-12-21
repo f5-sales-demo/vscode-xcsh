@@ -6,7 +6,6 @@ import type { ContextManager } from '../config/contextManager';
 import { isReservedEnvKey, isValidEnvKey } from '../config/contextTypes';
 import type { ContextTreeItem } from '../tree/contextProvider';
 import { showInfo, showWarning, withErrorHandling } from '../utils/errors';
-import { ContextAddController } from './contextAddWizard';
 import { ContextBundleController } from './contextBundles';
 import { ContextEditController, type ContextEditTarget } from './contextEdit';
 import { ContextPickerController } from './contextPicker';
@@ -49,15 +48,13 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
   context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.addContext', async () => {
       await withErrorHandling(async () => {
-        const result = await new ContextAddController(contextManager).run();
-        if (!result) {
-          return;
-        }
-        showInfo(
-          result.applied
-            ? vscode.l10n.t('Profile "{0}" saved and applied.', result.name)
-            : vscode.l10n.t('Profile "{0}" saved but not applied.', result.name),
-        );
+        const surface = vscode.workspace.getConfiguration('xcsh.contextPrototype').get('surface');
+        await new ScopeController(
+          contextManager,
+          'create',
+          surface === 'editor' ? 'editor' : 'quickInput',
+          false,
+        ).run();
       }, 'Add context');
     }),
     vscode.commands.registerCommand('xcsh.openContextPicker', () =>
@@ -301,14 +298,17 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           return;
         }
 
-        await new ScopeController(contextManager, 'apply', 'quickInput', false).run(contextName);
+        const surface = vscode.workspace.getConfiguration('xcsh.contextPrototype').get('surface');
+        await new ScopeController(contextManager, 'apply', surface === 'editor' ? 'editor' : 'quickInput', false).run(
+          contextName,
+        );
       }, 'Set active context');
     }),
     vscode.commands.registerCommand('xcsh.switchTenant', async () => {
       await withErrorHandling(async () => {
         const active = await contextManager.getActiveContext();
-        if (!active?.delegatedAccess && !active?.delegatedTenant) {
-          showWarning(vscode.l10n.t('The active profile does not provide delegated tenant access.'));
+        if (!active || !contextManager.isSessionActivated()) {
+          showWarning(vscode.l10n.t('Apply a saved profile before switching tenants.'));
           return;
         }
         const surface = vscode.workspace.getConfiguration('xcsh.contextPrototype').get('surface');
