@@ -57,7 +57,7 @@ while IFS= read -r path || [ -n "$path" ]; do
   # Runtime, webview, shipped assets and localization.
   # Installation configuration and VSIX filters control reproducible shipped inputs.
   # Package manifests and build configuration shipped with the extension.
-  .npmrc | .vscodeignore | package.json | package-lock.json | package.nls.*.json | webview/package.json | webview/package-lock.json | .nvmrc | webpack.config.* | tsconfig*.json | webview/tsconfig*.json | webview/vite.config.*)
+  .npmrc | .vscodeignore | package.json | package-lock.json | package.nls.json | package.nls.*.json | webview/package.json | webview/package-lock.json | .nvmrc | webpack.config.* | tsconfig*.json | webview/tsconfig*.json | webview/vite.config.*)
     eligible=true
     ;;
   src/* | webview/* | resources/* | l10n/* | README.md | LICENSE)
