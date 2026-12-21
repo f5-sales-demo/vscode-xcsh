@@ -70,6 +70,27 @@ export function presentDestination(
   };
 }
 
+export function presentRecentScope(
+  connection: ConnectionPresentation,
+  entry: VerifiedScopeHistoryEntry,
+  active: XCSHContext | null | undefined,
+  operatingFullName?: string,
+) {
+  const { selection, routeName } = entry;
+  const destination = presentDestination(
+    connection,
+    { tenant: selection.tenant, routeName },
+    undefined,
+    operatingFullName,
+  );
+  return {
+    label: destination.label,
+    description: isActiveScope(entry, active) ? vscode.l10n.t('Active') : undefined,
+    detail: joinDetails(selection.namespace, destination.detail),
+    keywords: [...destination.keywords, selection.namespace],
+  };
+}
+
 export function isActiveScope(entry: VerifiedScopeHistoryEntry, active: XCSHContext | null | undefined): boolean {
   const { selection, routeName } = entry;
   const tenantId = selection.tenant.kind === 'managed' ? selection.tenant.tenantId : undefined;

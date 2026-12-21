@@ -6,6 +6,7 @@ import {
   presentConnections,
   presentDestination,
   presentManagedTenant,
+  presentRecentScope,
 } from '../../commands/contextPresentation';
 import type { VerifiedScopeHistoryEntry } from '../../config/contextManager';
 
@@ -54,6 +55,11 @@ test('managed names and active markers use the exact stored destination', () => 
   expect(presentManagedTenant('demo', 'demo')).toEqual({ label: 'demo', fullName: undefined });
   expect(presentManagedTenant(undefined, 'demo-tenant-123')).toEqual({ label: 'Managed tenant', fullName: undefined });
   const active = { ...operating, delegatedTenant, defaultNamespace: 'app' };
+  expect(presentRecentScope(connection, entry, active)).toMatchObject({
+    label: 'demo',
+    description: 'Active',
+    detail: 'app · via acme',
+  });
   expect(isActiveScope(entry, active)).toBe(true);
   expect(isActiveScope(entry, { ...active, defaultNamespace: 'default' })).toBe(false);
   expect(isActiveScope(entry, { ...active, apiUrl: staging.apiUrl })).toBe(false);

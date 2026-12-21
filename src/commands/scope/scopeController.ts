@@ -24,13 +24,13 @@ import { credentialValidationFailureMessage } from '../contextCredentialValidati
 import {
   type ConnectionPresentation,
   copyProfileSelector,
-  isActiveScope,
   joinDetails,
   matchesContextSearch,
   presentConnection,
   presentConnections,
   presentDestination,
   presentManagedTenant,
+  presentRecentScope,
   profileDetails,
 } from '../contextPresentation';
 import { EditorScopeView } from './editorScopeView';
@@ -298,10 +298,10 @@ export class ScopeController {
       }
       const { selection, routeName } = entry;
       const scope = { tenant: selection.tenant, routeName };
-      const destination = presentDestination(
+      const recent = presentRecentScope(
         this.connection(profile),
-        scope,
-        selection.namespace,
+        entry,
+        this.active,
         this.manager.getOperatingTenantFullName(profile),
       );
       let raw: string | undefined;
@@ -314,10 +314,8 @@ export class ScopeController {
       return [
         {
           group: vscode.l10n.t('Recent Scopes'),
-          label: fast ? vscode.l10n.t('Apply {0}', destination.label) : destination.label,
-          description: isActiveScope(entry, this.active) ? vscode.l10n.t('Active') : undefined,
-          detail: destination.detail,
-          keywords: destination.keywords,
+          ...recent,
+          label: fast ? vscode.l10n.t('Apply {0}', recent.label) : recent.label,
           action: () => this.openRecent(entry, fast ? raw : undefined),
           details: () => this.showDetails(profile, scope, selection.namespace, 1, () => render(query)),
         },

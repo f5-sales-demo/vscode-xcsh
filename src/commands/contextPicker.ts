@@ -8,7 +8,7 @@ import {
   isActiveScope,
   matchesContextSearch,
   presentConnections,
-  presentDestination,
+  presentRecentScope,
   showProfileDetails,
 } from './contextPresentation';
 import { ScopeController } from './scope/scopeController';
@@ -73,21 +73,13 @@ export class ContextPickerController {
       if (!profile || !connection || profile.apiUrl !== entry.selection.origin) {
         return [];
       }
-      const destination = presentDestination(
-        connection,
-        { tenant: entry.selection.tenant, routeName: entry.routeName },
-        entry.selection.namespace,
-        this.manager.getOperatingTenantFullName(profile),
-      );
+      const recent = presentRecentScope(connection, entry, active, this.manager.getOperatingTenantFullName(profile));
       return [
         {
           entryKind: 'history',
           profileId: profile.name,
           history: entry,
-          label: destination.label,
-          description: isActiveScope(entry, active) ? vscode.l10n.t('Active') : undefined,
-          detail: destination.detail,
-          keywords: destination.keywords,
+          ...recent,
           buttons: [profileActionsButton],
         },
       ];
