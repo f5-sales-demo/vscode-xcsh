@@ -70,7 +70,7 @@ test('only an available connection invokes activation and cancellation restores 
 });
 
 test.each([null, { ...a, name: 'environment' }])(
-  'Plan and Quotas stay hidden without a selected profile (%#)',
+  'Subscription and Quotas stay hidden without a selected profile (%#)',
   async (active) => {
     const { receive, state, reports } = await scenario(active);
     expect(state()).toMatchObject({ hasReports: false });
@@ -83,7 +83,7 @@ test.each([null, { ...a, name: 'environment' }])(
 
 test('report actions use the displayed verified tenant and reject events from a stale selector', async () => {
   const { manager, receive, changed, state, reports } = await scenario();
-  expect(state()).toMatchObject({ hasReports: true });
+  expect(state()).toMatchObject({ hasReports: true, plan: 'Subscription', quotas: 'Quotas' });
   const revision = state()?.revision;
   receive('plan', undefined, revision);
   expect(reports.showPlan).toHaveBeenCalledWith(managed);

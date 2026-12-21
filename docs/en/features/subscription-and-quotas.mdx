@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-**Plan** and **Quotas** appear under the selected context in the **Contexts**
+**Subscription** and **Quotas** appear under the selected context in the **Contexts**
 sidebar. Select a context to see the reports for its verified operating or
 managed tenant. The reports follow the tenant across namespace changes.
 
@@ -13,7 +13,7 @@ managed tenant. The reports follow the tenant across namespace changes.
 
 To view detailed subscription specifications:
 
-1. Below the selected context, choose **Plan**. You can also run `xcsh.showPlan` from the Command Palette.
+1. Below the selected context, choose **Subscription**. You can also run `xcsh.showPlan` from the Command Palette.
 2. The extension renders a subscription overview webview detailing:
    - Account tier and licensed entitlements
    - Base service limits
@@ -41,5 +41,5 @@ When quota utilization approaches threshold limits, the dashboard highlights the
 
 To evaluate or enable additional security and networking modules:
 
-1. Open **Plan** and choose **Activate** beside an available add-on. You can also open the report with `xcsh.activateAddon`.
+1. Open **Subscription** and choose **Activate** beside an available add-on. You can also open the report with `xcsh.activateAddon`.
 2. The extension initiates the activation request with the tenant management API and refreshes your entitlement status upon completion.

@@ -54,7 +54,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
         revision: current,
         hasReports: Boolean(reportContext),
         reportLabel: vscode.l10n.t('Reports for the selected context'),
-        plan: vscode.l10n.t('Plan'),
+        plan: vscode.l10n.t('Subscription'),
         quotas: vscode.l10n.t('Quotas'),
         pending,
         label: vscode.l10n.t('Workspace context'),
