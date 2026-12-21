@@ -24,6 +24,7 @@ import {
   loadFiringAlerts,
   loadSiteInventory,
   loadTunnels,
+  MalformedHealthResponse,
   matchRegionalEdge,
   type RegionalEdge,
   type SiteInventory,
@@ -43,10 +44,16 @@ import {
   tenantHealthStyles,
 } from './tenantHealthContent';
 
+interface PublicStatus {
+  summary: SummaryResponse;
+  banner: string;
+  html: string;
+}
+
 interface HealthReport {
   scope: XCSHContext;
   requests: AbortController;
-  publicStatus: HealthResult<SummaryResponse>;
+  publicStatus: HealthResult<PublicStatus>;
   inventory: HealthResult<SiteInventory>;
   alerts: HealthResult<FiringAlert[]>;
   inventoryRequest?: Promise<HealthResult<SiteInventory>>;
@@ -160,8 +167,8 @@ export class CloudStatusDashboardProvider implements vscode.Disposable {
     }
     if (section === 'publicStatus') {
       const status = report.publicStatus;
-      const html = status.status === 'ready' ? this.renderPublicStatus(status.data) : '';
-      const banner = renderHealth(status, (summary) => this.renderPublicBanner(summary));
+      const html = status.status === 'ready' ? status.data.html : '';
+      const banner = renderHealth(status, (data) => data.banner);
       void panel.webview.postMessage({ section, html, banner });
       return;
     }
@@ -196,7 +203,14 @@ export class CloudStatusDashboardProvider implements vscode.Disposable {
     const inventorySignal = AbortSignal.any([requests.signal, AbortSignal.timeout(15000)]);
     const alertSignal = AbortSignal.any([requests.signal, AbortSignal.timeout(15000)]);
     this.client.clearCache();
-    const publicStatus = readHealth(() => this.client.getSummary(), requests.signal);
+    const publicStatus = readHealth(async () => {
+      const summary = await this.client.getSummary();
+      try {
+        return { summary, banner: this.renderPublicBanner(summary), html: this.renderPublicStatus(summary) };
+      } catch {
+        throw new MalformedHealthResponse();
+      }
+    }, requests.signal);
     report.inventoryRequest = readHealth(async () => loadSiteInventory(await client, inventorySignal), inventorySignal);
     const alerts = readHealth(async () => loadFiringAlerts(await client, alertSignal), alertSignal);
     await Promise.all([
@@ -237,7 +251,7 @@ export class CloudStatusDashboardProvider implements vscode.Disposable {
     if (report.publicStatus.status !== 'ready') {
       return;
     }
-    const summary = report.publicStatus.data;
+    const summary = report.publicStatus.data.summary;
     if (kind === 'component') {
       const component = summary.components.find((item) => item.id === id && !item.group);
       if (component) {
@@ -1757,7 +1771,7 @@ export class CloudStatusDashboardProvider implements vscode.Disposable {
       const signal = AbortSignal.any([requests.signal, AbortSignal.timeout(15000)]);
       const [summary, inventory] = await Promise.all([
         report?.publicStatus.status === 'ready'
-          ? report.publicStatus.data
+          ? report.publicStatus.data.summary
           : this.client.getSummary().catch(() => undefined),
         report?.inventoryRequest ??
           readHealth(async () => {
@@ -1765,9 +1779,11 @@ export class CloudStatusDashboardProvider implements vscode.Disposable {
             return loadSiteInventory(client, signal);
           }, signal),
       ]);
-      const publicComponent = summary?.components.find(({ id, group }) => id === component.id && !group);
-      if (summary && publicComponent && inventory.status === 'ready') {
-        regionalEdge = matchRegionalEdge(publicComponent, summary.components, inventory.data.regionalEdges);
+      if (Array.isArray(summary?.components) && inventory.status === 'ready') {
+        const publicComponent = summary.components.find(({ id, group }) => id === component.id && !group);
+        if (publicComponent) {
+          regionalEdge = matchRegionalEdge(publicComponent, summary.components, inventory.data.regionalEdges);
+        }
       }
     }
 

@@ -195,6 +195,19 @@ test('tenant inventory remains usable when the public report fails', async () =>
   }
 });
 
+test('a malformed public summary cannot interfere with the tenant report', async () => {
+  const { getSummary, provider, section, dispose } = fixture();
+  getSummary.mockResolvedValueOnce({} as SummaryResponse);
+  try {
+    await provider.showDashboard(scope);
+    expect(section('publicStatus').banner).toContain('invalid response');
+    expect(section('inventory').html).toContain('ce-test');
+    expect(section('alerts').html).toContain('warning');
+  } finally {
+    dispose();
+  }
+});
+
 test('late results cannot post after a selection change and in-flight tunnel details close', async () => {
   const { panel, detail, customRequest, getSummary, provider, message, select, dispose } = fixture();
   let finishTunnel = (_value: unknown) => {};

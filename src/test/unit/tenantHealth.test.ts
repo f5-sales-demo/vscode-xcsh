@@ -143,21 +143,21 @@ test('each Ashburn code matches only its exact or three-letter-suffixed typed Re
   const pop = (name: string, id: string) => ({ id, name, group: false }) as Component;
   const components = [
     pop('Ashburn (dc12), VA, United States', '1'),
-    pop('Ashburn (dc13), VA, United States', '2'),
-    pop('Ashburn (dc14), VA, United States', '3'),
+    pop('Ashburn (b-dc12), VA, United States', '2'),
+    pop('Ashburn (c-dc12), VA, United States', '3'),
   ];
   const regionalEdges = [
     { name: 'dc12-res' },
-    { name: 'dc13' },
-    { name: 'dc14-res' },
+    { name: 'b-dc12' },
+    { name: 'c-dc12-res' },
     { name: 'dc120-res' },
     { name: 'other-dc12-res' },
     { name: 'dc12-test' },
   ];
   expect(components.map((component) => matchRegionalEdge(component, components, regionalEdges)?.name)).toEqual([
     'dc12-res',
-    'dc13',
-    'dc14-res',
+    'b-dc12',
+    'c-dc12-res',
   ]);
   const first = pop('Ashburn (dc12), VA, United States', '1');
   expect(matchRegionalEdge(first, components, [...regionalEdges, { name: 'dc12' }])).toBeUndefined();
