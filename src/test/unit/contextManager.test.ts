@@ -124,6 +124,37 @@ describe('verified editor contexts', () => {
     expect(await differentWindow.getActiveContext()).toBeNull();
   });
 
+  it.each([200, 401])(
+    'uses the latest scope when a namespace change supersedes a launch check (HTTP %s)',
+    async (status) => {
+      const value = manager();
+      const saved = await store.createContext(profile);
+      await value.setActiveContext(saved.name);
+      let finishRead = (_value: Response) => {};
+      let beginRead = () => {};
+      let requestSignal: AbortSignal | null | undefined;
+      const started = new Promise<void>((resolve) => {
+        beginRead = resolve;
+      });
+      fetchMock.mockImplementationOnce((_url, options) => {
+        requestSignal = options?.signal;
+        beginRead();
+        return new Promise<Response>((resolve) => {
+          finishRead = resolve;
+        });
+      });
+      const launch = value.getLaunchHandoff();
+      await started;
+      await value.setContextNamespace(saved.name, 'app');
+      expect(requestSignal?.aborted).toBe(true);
+      finishRead(status === 200 ? Response.json({ items: [{ name: 'default' }] }) : new Response(null, { status }));
+      await expect(launch).resolves.toEqual(await value.getHandoff());
+      expect((await launch).selection?.namespace).toBe('app');
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      await expect(value.getLaunchHandoff()).rejects.toThrow('Unable to verify the selected tenant');
+    },
+  );
+
   it('previews and applies the exact namespace once while preserving a same-scope handoff', async () => {
     const value = manager();
     const profileId = (await store.createContext(profile)).name;

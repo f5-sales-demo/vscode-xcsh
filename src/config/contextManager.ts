@@ -302,21 +302,42 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   }
 
   async getLaunchHandoff(): ReturnType<ContextManager['getHandoff']> {
-    const handoff = await this.getHandoff();
-    const active = this.checkActive();
-    if (handoff.selection && active) {
-      const verified = await verifyProfileSelection(this.store, handoff.selection, {
-        expectedRoute: active.context.delegatedTenant?.routeName,
+    while (true) {
+      const handoff = await this.getHandoff();
+      const active = this.checkActive();
+      if (handoff.revision !== this.scopeRevision) {
+        continue;
+      }
+      if (!handoff.selection || !active) {
+        return handoff;
+      }
+
+      const isCurrent = () => handoff.revision === this.scopeRevision && this.checkActive() === active;
+      const controller = new AbortController();
+      const subscription = this.onDidChangeContext(() => {
+        if (!isCurrent()) {
+          controller.abort();
+        }
       });
-      this.assertActiveContext(active.context);
-      if (verified.context.defaultNamespace !== handoff.selection.namespace) {
-        throw new ContextError(vscode.l10n.t('xcsh could not verify the editor namespace for this launch.'));
+      try {
+        const verified = await verifyProfileSelection(this.store, handoff.selection, {
+          expectedRoute: active.context.delegatedTenant?.routeName,
+          signal: controller.signal,
+        });
+        if (verified.raw !== active.raw || verified.context.defaultNamespace !== handoff.selection.namespace) {
+          throw new ContextError(vscode.l10n.t('xcsh could not verify the editor namespace for this launch.'));
+        }
+      } catch (error) {
+        if (isCurrent()) {
+          throw error;
+        }
+      } finally {
+        subscription.dispose();
+      }
+      if (isCurrent()) {
+        return handoff;
       }
     }
-    if (handoff.revision !== this.scopeRevision) {
-      throw new ContextError(vscode.l10n.t('The active scope changed. Retry the xcsh launch.'));
-    }
-    return handoff;
   }
 
   async getContexts(): Promise<XCSHContext[]> {
