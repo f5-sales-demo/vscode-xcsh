@@ -106,7 +106,7 @@ function editorHtml(nonce: string): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style nonce="${nonce}">
-  body { max-width: 60rem; margin: 2.5rem auto; padding: 0 1.5rem; color: var(--vscode-editor-foreground); }
+  body { max-width: 60rem; margin: 1.5rem auto; padding: 0 clamp(.75rem, 3vw, 1.5rem); color: var(--vscode-editor-foreground); }
   h1 { margin: 0 0 1rem; }
   h2 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
   #progress, small { color: var(--vscode-descriptionForeground); }
@@ -120,8 +120,10 @@ function editorHtml(nonce: string): string {
   input { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border-color: var(--vscode-input-border, currentColor); }
   #field { width: min(100%, 28rem); box-sizing: border-box; margin-inline-end: .5rem; }
   #rows button { display: block; text-align: start; width: 100%; margin: .35rem 0; overflow-wrap: anywhere; }
-  #rows .connection { display: flex; gap: .35rem; align-items: stretch; }
-  #rows .details { width: auto; }
+  #rows .connection { display: flex; gap: .35rem; align-items: center; }
+  #rows .connection > :first-child { flex: 1; min-width: 0; }
+  #rows .details { flex: none; width: auto; white-space: nowrap; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  #rows .details:hover { background: var(--vscode-button-secondaryHoverBackground); }
   #rows p { overflow-wrap: anywhere; }
   #rows button:has(small) { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   #rows button:has(small):hover { background: var(--vscode-button-secondaryHoverBackground); }
