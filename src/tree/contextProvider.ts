@@ -3,6 +3,7 @@
 import * as vscode from 'vscode';
 import {
   type ConnectionPresentation,
+  joinDetails,
   presentConnection,
   presentConnections,
   presentDestination,
@@ -72,7 +73,7 @@ export class ContextTreeItem implements XCSHTreeItem {
 
   getTreeItem(): vscode.TreeItem {
     const delegated = this.context.delegatedTenant;
-    const display = this.isActive
+    const destination = this.isActive
       ? presentDestination(
           this.connection,
           delegated
@@ -80,7 +81,8 @@ export class ContextTreeItem implements XCSHTreeItem {
             : { tenant: { kind: 'operating' } },
           this.context.defaultNamespace,
         )
-      : this.connection;
+      : undefined;
+    const display = destination ?? this.connection;
 
     const item = new vscode.TreeItem(display.label, vscode.TreeItemCollapsibleState.None);
 
@@ -88,7 +90,9 @@ export class ContextTreeItem implements XCSHTreeItem {
     item.id = this.context.name;
     item.iconPath = new vscode.ThemeIcon(this.getIcon());
     item.tooltip = this.buildTooltip(display);
-    item.description = display.detail;
+    item.description = destination
+      ? joinDetails(destination.via, this.context.defaultNamespace, this.connection.detail)
+      : this.connection.detail;
 
     if (this.scopePrototype) {
       item.command = {

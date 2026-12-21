@@ -41,7 +41,7 @@ export function presentConnection(
   }
   return {
     label,
-    detail: joinDetails((standard && profile.name) || host === label ? undefined : host, suffix),
+    detail: joinDetails(suffix, (standard && profile.name) || host === label ? undefined : host),
     keywords: [label, profile.apiUrl, profile.name, ...(profile.name ? [contextSelector(profile)] : [])],
   };
 }
@@ -64,6 +64,7 @@ export function presentDestination(
   const via = managed ? vscode.l10n.t('via {0}', connection.label) : undefined;
   return {
     ...tenant,
+    via,
     detail: joinDetails(namespace && vscode.l10n.t('Namespace {0}', namespace), via, connection.detail),
     keywords: [...connection.keywords, tenant.label, tenant.fullName ?? '', namespace ?? ''],
   };

@@ -675,10 +675,10 @@ export class ScopeController {
       rows: [
         {
           label: action,
-          description: destination.fullName ? vscode.l10n.t('Full name: {0}', destination.fullName) : undefined,
           detail: destination.detail,
           action: () => this.apply(namespace, prepared),
         },
+        ...(destination.fullName ? [{ label: vscode.l10n.t('Full name: {0}', destination.fullName) }] : []),
         { label: vscode.l10n.t('Change namespace'), action: () => this.loadNamespaces(undefined, this.namespace) },
         { label: vscode.l10n.t('Change tenant'), action: () => this.pickTenant() },
         {

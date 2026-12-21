@@ -78,7 +78,7 @@ export class QuickScopeView implements ScopeView {
     }
     const active = picker.activeItems[0];
     const items: ScopePickItem[] = screen.summary?.length
-      ? [{ label: screen.summary.join(' · '), kind: vscode.QuickPickItemKind.Separator }]
+      ? [{ label: screen.summary.join(' · '), alwaysShow: true }]
       : [];
     let group: string | undefined;
     for (const row of screen.rows ?? []) {
@@ -89,7 +89,7 @@ export class QuickScopeView implements ScopeView {
       items.push({
         ...row,
         ...(row.details && { buttons: [detailsButton] }),
-        ...(screen.search && { alwaysShow: true }),
+        ...((screen.search || !row.action) && { alwaysShow: true }),
       });
     }
     picker.items = items;
@@ -98,10 +98,14 @@ export class QuickScopeView implements ScopeView {
       previous.prompt === screen.prompt &&
       items.find(
         (item) =>
-          item.label === active?.label && item.description === active.description && item.detail === active.detail,
+          item.action &&
+          item.label === active?.label &&
+          item.description === active.description &&
+          item.detail === active.detail,
       );
-    if (selected) {
-      picker.activeItems = [selected];
+    const focus = selected || items.find((item) => item.action);
+    if (focus) {
+      picker.activeItems = [focus];
     }
     picker.show();
   }
