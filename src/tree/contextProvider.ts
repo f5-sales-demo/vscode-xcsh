@@ -91,7 +91,7 @@ export class ContextTreeItem implements XCSHTreeItem {
     item.iconPath = new vscode.ThemeIcon(this.getIcon());
     item.tooltip = this.buildTooltip(display);
     item.description = destination
-      ? joinDetails(destination.via, this.context.defaultNamespace, this.connection.detail)
+      ? joinDetails(this.context.defaultNamespace, destination.via)
       : this.connection.detail;
 
     if (this.scopePrototype) {

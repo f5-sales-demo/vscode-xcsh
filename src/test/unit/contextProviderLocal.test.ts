@@ -21,10 +21,7 @@ test('Contexts distinguishes profiles for the same origin and places the verifie
   expect(nodes.map((node) => node.getTreeItem().label)).toEqual(['test', 'test']);
   expect(nodes[0]?.getContext().defaultNamespace).toBe('app');
   expect(nodes[1]?.getTreeItem().command?.command).toBe('xcsh.setActiveContext');
-  expect(nodes.map((node) => node.getTreeItem().description)).toEqual([
-    'app · ID ending 14f258 · test.example.test',
-    'ID ending b87c57 · test.example.test',
-  ]);
+  expect(nodes.map((node) => node.getTreeItem().description)).toEqual(['app', 'ID ending b87c57 · test.example.test']);
 });
 
 test('Contexts shows the managed tenant alongside the active profile name', () => {
@@ -41,6 +38,6 @@ test('Contexts shows the managed tenant alongside the active profile name', () =
     'ok',
   ).getTreeItem();
   expect(item.label).toBe('managed-demo');
-  expect(item.description).toBe('via support · default · support.example.test');
+  expect(item.description).toBe('default · via support');
   expect(item.tooltip).not.toContain(apiUrl);
 });

@@ -3,7 +3,6 @@
 import {
   ContextError,
   DuplicateContextError,
-  isNamespaceName,
   normalizeXcshCredentialInput,
   savedContextOrigin,
   verifyDraftCredentials,
@@ -46,7 +45,7 @@ export class ScopeController {
   private readonly lifetime = new AbortController();
   private readonly view: ScopeView;
   private title: string;
-  private total: number;
+  private readonly total = 3;
   private readonly complete: () => void;
   readonly closed: Promise<void>;
   private request?: AbortController;
@@ -58,11 +57,8 @@ export class ScopeController {
   private active?: XCSHContext | null;
   private connections = new Map<string, ConnectionPresentation>();
   private source?: ScopeSource;
-  private tenant?: ScopeTenant;
-  private namespace = '';
   private search = '';
   private returnToProfiles?: () => void;
-  private returnToTenant?: () => void;
 
   constructor(
     private readonly manager: ContextManager,
@@ -71,7 +67,6 @@ export class ScopeController {
     private readonly direct: boolean,
   ) {
     this.title = mode === 'create' ? vscode.l10n.t('Create Profile') : vscode.l10n.t('Apply Context');
-    this.total = mode === 'create' ? 3 : 4;
     let complete = () => {};
     this.closed = new Promise<void>((resolve) => {
       complete = resolve;
@@ -281,8 +276,10 @@ export class ScopeController {
         if (context.apiUrl !== draft.apiUrl || context.apiToken !== draft.apiToken) {
           throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
         }
+        const source = { profileId: name, raw };
+        this.setProfile(context, source, () => this.pickProfile());
         // The workspace binding needs a verified namespace before Resources can open.
-        await this.manager.applyExactScope({ profileId: name, raw }, OPERATING, 'default', this.generation, signal);
+        await this.manager.applyExactScope(source, OPERATING, 'default', this.generation, signal);
       },
       () => {
         void vscode.window.showInformationMessage(vscode.l10n.t('Profile saved and applied.'));
@@ -292,6 +289,11 @@ export class ScopeController {
         const name = savedId;
         if (!name) {
           this.creationError(error);
+          return;
+        }
+        if (error instanceof MissingScopeNamespaceError && this.source) {
+          this.startApplyFlow();
+          this.scopeError(error, OPERATING, 'default');
           return;
         }
         this.show({
@@ -315,7 +317,6 @@ export class ScopeController {
 
   private startApplyFlow(): void {
     this.title = vscode.l10n.t('Apply Context');
-    this.total = 4;
   }
 
   private creationError(error: unknown): void {
@@ -332,7 +333,6 @@ export class ScopeController {
             this.startApplyFlow();
             this.openProfile(profileId, () => {
               this.title = vscode.l10n.t('Create Profile');
-              this.total = 3;
               this.enterToken();
             });
           },
@@ -347,11 +347,8 @@ export class ScopeController {
   private setProfile(profile: XCSHContext, source: ScopeSource, back: () => void): void {
     this.profile = profile;
     this.source = source;
-    this.tenant = undefined;
-    this.namespace = '';
     this.search = '';
     this.returnToProfiles = back;
-    this.returnToTenant = undefined;
   }
 
   private pickProfile(status?: string): void {
@@ -482,11 +479,12 @@ export class ScopeController {
         this.pickTenant(vscode.l10n.t('Review the destination for this recent scope.'));
         return;
       }
-      this.setTenant({ tenant: selection.tenant, routeName });
+      const target = { tenant: selection.tenant, routeName };
+      const back = () => this.pickProfile();
       if (fastRaw === raw && this.canApplyRecent(entry, raw)) {
-        this.apply(selection.namespace);
+        this.apply(target, selection.namespace);
       } else {
-        this.checkNamespace(selection.namespace);
+        this.prepareScope(target, selection.namespace, back);
       }
     } catch {
       this.pickProfile(vscode.l10n.t('The recent profile is unavailable. Select another profile.'));
@@ -498,7 +496,7 @@ export class ScopeController {
       return;
     }
     this.show({
-      step: this.total - 2,
+      step: this.total - 1,
       prompt: vscode.l10n.t('Choose a tenant.'),
       rows: [
         {
@@ -526,7 +524,7 @@ export class ScopeController {
       this.pickTenant();
     };
     const screen: Screen = {
-      step: this.total - 2,
+      step: this.total - 1,
       prompt: vscode.l10n.t('Search managed tenants by name or ID.'),
       summary: [vscode.l10n.t('via {0}', this.connection(profile).label)],
       search: {
@@ -602,129 +600,43 @@ export class ScopeController {
     );
   }
 
-  private setTenant(tenant: ScopeTenant): void {
-    this.tenant = tenant;
-    this.returnToTenant = () => this.pickTenant();
-  }
-
-  private chooseTenant(tenant: ScopeTenant, back?: () => void): void {
-    const sameTenant =
-      tenant.tenant.kind === 'operating'
-        ? this.tenant?.tenant.kind === 'operating'
-        : this.tenant?.tenant.kind === 'managed' &&
-          tenant.tenant.tenantId === this.tenant.tenant.tenantId &&
-          tenant.routeName === this.tenant.routeName;
-    this.namespace = sameTenant ? this.namespace : '';
-    this.setTenant(tenant);
-    this.returnToTenant = back ?? this.returnToTenant;
-    const remembered =
-      this.namespace || (this.profile && this.manager.getRememberedNamespace(this.profile.name, tenant.tenant));
-    this.loadNamespaces(undefined, remembered || 'default');
-  }
-
-  private loadNamespaces(status?: string, preferred?: string): void {
-    const { profile, source, tenant } = this;
-    if (!profile || !source || !tenant) {
+  private chooseTenant(target: ScopeTenant, back = () => this.pickTenant()): void {
+    if (!this.profile) {
       return;
     }
-    const summary = this.destination(profile, tenant);
-    const step = this.total - 1;
-    const back = () => {
-      this.request?.abort();
-      this.returnToTenant?.();
-    };
-    const render = (names: string[], unavailable: boolean, hasVerifiedDefault: boolean) => {
-      const namesWithDefault = hasVerifiedDefault
-        ? ['default', ...names]
-        : status && preferred === 'default'
-          ? names.filter((name) => name !== 'default')
-          : names;
-      const choices = [...new Set(namesWithDefault)].sort(
-        (a, b) => Number(b === preferred) - Number(a === preferred) || a.localeCompare(b),
-      );
-      this.show({
-        step,
-        summary,
-        prompt: vscode.l10n.t('Choose a namespace.'),
-        status:
-          [status, unavailable ? vscode.l10n.t('Namespace inventory is unavailable.') : undefined]
-            .filter(Boolean)
-            .join(' ') || undefined,
-        error: Boolean(unavailable || status),
-        rows: [
-          ...choices.map((name) => ({
-            label: name,
-            description: name === preferred ? vscode.l10n.t('Suggested') : undefined,
-            action: () => this.checkNamespace(name),
-          })),
-          { label: vscode.l10n.t('Refresh'), action: () => this.loadNamespaces(undefined, preferred) },
-          { label: vscode.l10n.t('Enter exact name'), action: () => this.enterNamespace() },
-        ],
-        back,
-      });
-    };
-    void this.work(
-      { step, summary, prompt: vscode.l10n.t('Loading namespaces…'), back },
-      async (signal) => {
-        const verifyDefault =
-          preferred === 'default'
-            ? this.manager.prepareExactScope(source, tenant, 'default', this.generation, signal).catch(() => undefined)
-            : undefined;
-        const inventory = await this.manager
-          .readProspectiveNamespaces(source, tenant, this.generation, signal)
-          .catch(() => undefined);
-        return { inventory, hasVerifiedDefault: Boolean(await verifyDefault) };
-      },
-      ({ inventory, hasVerifiedDefault }) => render(inventory?.names ?? [], !inventory, hasVerifiedDefault),
-      () => render([], true, false),
-    );
+    const namespace = this.manager.getRememberedNamespace(this.profile.name, target.tenant) ?? 'default';
+    this.prepareScope(target, namespace, back, true);
   }
 
-  private enterNamespace(status?: string): void {
-    if (!this.profile || !this.tenant) {
+  private prepareScope(target: ScopeTenant, namespace: string, back: () => void, allowDefault = false): void {
+    const { profile, source } = this;
+    if (!profile || !source) {
       return;
     }
-    this.show({
-      step: this.total - 1,
-      prompt: vscode.l10n.t('Enter the exact namespace name'),
-      status,
-      error: Boolean(status),
-      summary: this.destination(this.profile, this.tenant),
-      input: {
-        value: this.namespace,
-        accept: vscode.l10n.t('Verify'),
-        change: (value) => {
-          this.namespace = value;
-        },
-        submit: () => this.checkNamespace(this.namespace.trim()),
-      },
-      back: () => this.loadNamespaces(),
-    });
-  }
-
-  private checkNamespace(namespace: string): void {
-    const { profile, source, tenant } = this;
-    if (!profile || !source || !tenant) {
-      return;
-    }
-    if (!isNamespaceName(namespace)) {
-      this.enterNamespace(vscode.l10n.t('Enter a valid exact namespace name.'));
-      return;
-    }
-    this.namespace = namespace;
+    let verify = namespace;
     void this.work(
       {
         step: this.total,
-        prompt: vscode.l10n.t('Verifying the exact scope…'),
-        summary: this.destination(profile, tenant, namespace),
+        prompt: vscode.l10n.t('Verifying the workspace destination…'),
+        summary: this.destination(profile, target, namespace),
       },
-      (signal) => this.manager.prepareExactScope(source, tenant, namespace, this.generation, signal),
-      (prepared) => this.review(prepared),
-      (error) => this.scopeError(error),
+      async (signal) => {
+        try {
+          return await this.manager.prepareExactScope(source, target, verify, this.generation, signal);
+        } catch (error) {
+          if (!allowDefault || verify === 'default' || !(error instanceof MissingScopeNamespaceError)) {
+            throw error;
+          }
+          verify = 'default';
+          return this.manager.prepareExactScope(source, target, verify, this.generation, signal);
+        }
+      },
+      (prepared) => this.review(prepared, back),
+      (error) => this.scopeError(error, target, verify),
     );
   }
 
-  private review(prepared: PreparedScope): void {
+  private review(prepared: PreparedScope, back: () => void): void {
     const profile = this.profile;
     if (!profile) {
       return;
@@ -744,36 +656,34 @@ export class ScopeController {
         {
           label: vscode.l10n.t('Apply · {0}', destination.label),
           detail: destination.detail,
-          action: () => this.apply(namespace, prepared),
+          action: () => this.apply(scope, namespace, prepared),
         },
         ...(destination.fullName ? [{ label: vscode.l10n.t('Full name: {0}', destination.fullName) }] : []),
-        { label: vscode.l10n.t('Change namespace'), action: () => this.loadNamespaces(undefined, this.namespace) },
         { label: vscode.l10n.t('Change tenant'), action: () => this.pickTenant() },
         {
           label: vscode.l10n.t('Details'),
-          action: () => this.showDetails(profile, scope, namespace, this.total, () => this.review(prepared)),
+          action: () => this.showDetails(profile, scope, namespace, this.total, () => this.review(prepared, back)),
         },
       ],
-      back: () => this.loadNamespaces(undefined, this.namespace),
+      back,
     });
   }
 
-  private apply(namespace: string, prepared?: PreparedScope): void {
-    const { profile, source, tenant } = this;
-    if (!profile || !source || !tenant) {
+  private apply(target: ScopeTenant, namespace: string, prepared?: PreparedScope): void {
+    const { profile, source } = this;
+    if (!profile || !source) {
       return;
     }
-    this.namespace = namespace;
     void this.work(
       {
         step: this.total,
         prompt: vscode.l10n.t('Applying the scope…'),
-        summary: this.destination(profile, tenant, namespace),
+        summary: this.destination(profile, target, namespace),
       },
       (signal) =>
         prepared
           ? prepared.apply(signal)
-          : this.manager.applyExactScope(source, tenant, namespace, this.generation, signal),
+          : this.manager.applyExactScope(source, target, namespace, this.generation, signal),
       (changed) => {
         void vscode.window.showInformationMessage(
           changed
@@ -782,29 +692,47 @@ export class ScopeController {
         );
         this.dispose();
       },
-      (error) => this.scopeError(error),
+      (error) => this.scopeError(error, target, namespace),
     );
   }
 
-  private scopeError(error: unknown): void {
-    const status = this.message(error, vscode.l10n.t('Could not verify or apply the selected scope.'));
-    if (error instanceof MissingScopeNamespaceError) {
-      this.loadNamespaces(status, 'default');
-    } else {
-      this.show({
-        step: this.total - 1,
-        prompt: vscode.l10n.t('Review the scope and retry.'),
-        status,
-        error: true,
-        summary: this.profile && this.destination(this.profile, this.tenant, this.namespace),
-        rows: [
-          { label: vscode.l10n.t('Refresh namespaces'), action: () => this.loadNamespaces() },
-          { label: vscode.l10n.t('Choose a tenant'), action: () => this.pickTenant() },
-          { label: vscode.l10n.t('Choose a profile again'), action: () => this.restartApply() },
-        ],
-        back: this.returnToProfiles,
-      });
-    }
+  private scopeError(error: unknown, target: ScopeTenant, namespace: string): void {
+    const { profile, source } = this;
+    const missing = error instanceof MissingScopeNamespaceError;
+    this.show({
+      step: this.total,
+      prompt: missing
+        ? vscode.l10n.t('Choose a namespace from Resources.')
+        : vscode.l10n.t('Review the destination and retry.'),
+      status: this.message(error, vscode.l10n.t('Could not verify or apply the selected scope.')),
+      error: true,
+      summary: profile && this.destination(profile, target, namespace),
+      rows: [
+        ...(missing && source
+          ? [
+              {
+                label: vscode.l10n.t('Open Resources'),
+                action: () => this.openResources(source, target, namespace),
+              },
+            ]
+          : []),
+        { label: vscode.l10n.t('Choose a tenant'), action: () => this.pickTenant() },
+        { label: vscode.l10n.t('Choose a saved connection'), action: () => this.restartApply() },
+      ],
+      back: this.returnToProfiles,
+    });
+  }
+
+  private openResources(source: ScopeSource, target: ScopeTenant, namespace: string): void {
+    void this.work(
+      { step: this.total, prompt: vscode.l10n.t('Opening Resources…') },
+      (signal) => this.manager.stageNamespaceSelection(source, target, namespace, this.generation, signal),
+      () => {
+        this.dispose();
+        void vscode.commands.executeCommand('xcsh.explorer.focus');
+      },
+      (error) => this.scopeError(error, target, namespace),
+    );
   }
 
   private destination(profile: XCSHContext, scope?: ScopeTenant, namespace?: string): string[] {

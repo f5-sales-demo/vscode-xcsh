@@ -4,12 +4,11 @@ import { type DelegatedTenant, discoverManagedTenants } from '@f5-sales-demo/xcs
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
 import { presentManagedTenant } from './contextPresentation';
-import { pickNamespace } from './namespacePicker';
 
 export class ContextActivationController {
   constructor(private readonly manager: ContextManager) {}
 
-  async run(name: string, offerNamespace = false): Promise<boolean> {
+  async run(name: string): Promise<boolean> {
     const { context, raw } = this.manager.reviewContext(name);
     const pick = await this.chooseTenant(context.apiUrl, context.apiToken);
     if (pick === undefined) {
@@ -18,7 +17,7 @@ export class ContextActivationController {
     const managed: DelegatedTenant | undefined = pick ?? undefined;
     const tenant = managed ? { kind: 'managed' as const, tenantId: managed.tenantId } : { kind: 'operating' as const };
     const namespace = this.manager.getRememberedNamespace(name, tenant) ?? 'default';
-    const changed = await vscode.window.withProgress(
+    await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: vscode.l10n.t('Verifying the selected tenant…'),
@@ -30,9 +29,6 @@ export class ContextActivationController {
         return this.manager.setActiveContext(name, tenant, managed?.routeName, namespace, raw, controller.signal);
       },
     );
-    if (changed && offerNamespace) {
-      await pickNamespace(this.manager, true);
-    }
     return true;
   }
 

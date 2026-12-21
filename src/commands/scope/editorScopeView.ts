@@ -125,6 +125,11 @@ function editorHtml(nonce: string): string {
   #rows .connection > :first-child { flex: 1; min-width: 0; }
   #rows .details { flex: none; width: auto; white-space: nowrap; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   #rows .details:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  @media (max-width: 360px) {
+    #rows .connection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin-block: .35rem; }
+    #rows .connection > button { margin: 0; }
+    #rows .connection .details { justify-self: end; margin-block-start: .125rem; padding: .25rem .5rem; }
+  }
   #rows p { overflow-wrap: anywhere; }
   #rows button:has(small) { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   #rows button:has(small):hover { background: var(--vscode-button-secondaryHoverBackground); }

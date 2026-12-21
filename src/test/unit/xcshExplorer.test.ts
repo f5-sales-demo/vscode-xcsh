@@ -10,6 +10,7 @@ function makeProvider(defaultNamespace: string) {
   const activeContext = { name: 'ctx1', defaultNamespace } as XCSHContext;
   const contextManager = {
     getActiveContext: jest.fn().mockResolvedValue(activeContext),
+    getNamespaceSelectionContext: jest.fn().mockResolvedValue(null),
     readNamespaceInventory: jest.fn().mockResolvedValue({ names: NAMESPACES }),
   } as never;
   const clientFactory = jest.fn();
@@ -88,6 +89,24 @@ describe('XCSHExplorerProvider root items', () => {
     expect(await provider.getChildren()).toEqual([]);
   });
 
+  it('offers namespace recovery for a different tenant alongside the active namespace', async () => {
+    const active = { name: 'active', apiUrl: 'https://current.example.test', defaultNamespace: 'current' };
+    const pending = { name: 'candidate', apiUrl: 'https://target.example.test', defaultNamespace: 'missing' };
+    const manager = {
+      getActiveContext: jest.fn().mockResolvedValue(active),
+      getNamespaceSelectionContext: jest.fn().mockResolvedValue(pending),
+      readNamespaceInventory: jest.fn().mockResolvedValue({ names: ['current'] }),
+    };
+    const provider = new XCSHExplorerProvider(manager as never, jest.fn() as never);
+    const [recovery, activeNamespace] = (await provider.getChildren()).map((node) => node.getTreeItem());
+    expect(recovery?.label).toBe('Choose namespace for target');
+    expect(recovery?.command).toMatchObject({
+      command: 'xcsh.selectPendingNamespace',
+      arguments: [expect.stringMatching(/^candidate\./)],
+    });
+    expect(activeNamespace?.label).toBe('current');
+  });
+
   it.each([
     [new XCSHApiError(401), 'Authentication failed', 'xcsh.editContext', ['ctx1']],
     [new XCSHApiError(403), 'Permission denied', 'xcsh.refresh', undefined],
@@ -98,6 +117,7 @@ describe('XCSHExplorerProvider root items', () => {
   ])('classifies namespace failures and supplies a working recovery command', async (error, title, command, args) => {
     const contextManager = {
       getActiveContext: jest.fn().mockResolvedValue({ ...({ name: 'ctx1' } as XCSHContext) }),
+      getNamespaceSelectionContext: jest.fn().mockResolvedValue(null),
       readNamespaceInventory: jest.fn().mockRejectedValue(error),
     } as never;
     const provider = new XCSHExplorerProvider(contextManager, jest.fn().mockRejectedValue(error) as never);

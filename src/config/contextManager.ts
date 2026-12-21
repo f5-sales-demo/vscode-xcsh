@@ -84,7 +84,7 @@ export interface PreparedScope {
 
 export class MissingScopeNamespaceError extends ContextError {
   constructor(readonly namespace: string) {
-    super(vscode.l10n.t('Namespace {0} was not found. Choose an existing namespace.', namespace));
+    super(vscode.l10n.t('Namespace {0} was not found.', namespace));
   }
 }
 export interface LegacyContextChoice {
@@ -257,8 +257,18 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return this.checkActive()?.context ?? this.inherited ?? null;
   }
 
-  async getNamespaceSelectionContext(): Promise<XCSHContext | null> {
-    return (await this.getActiveContext()) ?? this.pendingNamespace?.context ?? null;
+  async getNamespaceSelectionContext(pendingOnly = false): Promise<XCSHContext | null> {
+    const active = await this.getActiveContext();
+    if (!pendingOnly && active) {
+      return active;
+    }
+    const pending = this.pendingNamespace;
+    try {
+      pending?.profile?.assertCurrent();
+      return pending?.context ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async getActiveContextName(): Promise<string | null> {
@@ -460,12 +470,27 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return page;
   }
 
-  async readProspectiveNamespaces(source: ScopeSource, target: ScopeTenant, generation: number, signal: AbortSignal) {
-    const profile = await this.bindScopeSource(source, target, 'default', generation, signal);
+  async stageNamespaceSelection(
+    source: ScopeSource,
+    target: ScopeTenant,
+    namespace: string,
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await this.writes;
+    const profile = await this.bindScopeSource(source, target, namespace, generation, signal);
     const assertCurrent = () => this.assertProfile(profile, generation, signal);
-    return this.namespaceClient(profile.context, assertCurrent).readNamespaceInventory(
-      AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-    );
+    try {
+      await this.verifyNamespace(profile.context, namespace, assertCurrent, signal);
+    } catch (error) {
+      if (!(error instanceof MissingScopeNamespaceError)) {
+        throw error;
+      }
+    }
+    assertCurrent();
+    this.generation++;
+    this.pendingNamespace = { context: profile.context, profile };
+    this.changed.fire();
   }
 
   async prepareExactScope(
@@ -878,12 +903,13 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     expected?: XCSHContext,
     signal?: AbortSignal,
   ): Promise<void> {
-    const context = await this.getNamespaceSelectionContext();
+    const pending = expected !== undefined && this.pendingNamespace?.context === expected;
+    const context = await this.getNamespaceSelectionContext(pending);
     if (!context || name !== context.name || (expected && expected !== context)) {
       throw new ContextError(vscode.l10n.t('The active scope changed. Choose the namespace again.'));
     }
     const generation = ++this.generation;
-    const profile = this.active ?? this.pendingNamespace?.profile;
+    const profile = this.pendingNamespace?.context === context ? this.pendingNamespace.profile : this.active;
     const assertCurrent = () => {
       this.assertGeneration(generation, signal);
       profile?.assertCurrent();
@@ -894,7 +920,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (profile) {
       this.rememberOperatingTenantName(profile, tenantFullName);
     }
-    if (namespace === context.defaultNamespace && !this.pendingNamespace) {
+    if (namespace === context.defaultNamespace && this.pendingNamespace?.context !== context) {
       return;
     }
     if (profile) {
@@ -922,7 +948,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     if (active === context) {
       return;
     }
-    if (!active && this.pendingNamespace?.context === context) {
+    if (this.pendingNamespace?.context === context) {
       this.pendingNamespace.profile?.assertCurrent();
       return;
     }

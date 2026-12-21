@@ -3,33 +3,40 @@
 import { isNamespaceName } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
+import { activeContextLocator } from '../config/contextTypes';
 import { buildSelectableNamespaces } from '../tree/xcshExplorer';
 import { showInfo, showWarning } from '../utils/errors';
+import { presentConnection } from './contextPresentation';
 
-export async function pickNamespace(manager: ContextManager, offerCreate = false): Promise<void> {
-  const scope = await manager.getNamespaceSelectionContext();
+export async function pickNamespace(manager: ContextManager, pendingLocator?: string): Promise<void> {
+  const scope = await manager.getNamespaceSelectionContext(Boolean(pendingLocator));
+  if (pendingLocator && (!scope || activeContextLocator(scope) !== pendingLocator)) {
+    showWarning(vscode.l10n.t('The requested tenant changed. Open it again from Resources.'));
+    return;
+  }
   if (!scope) {
     showWarning(vscode.l10n.t('Select an XC tenant first.'));
     return;
   }
+  const connection = presentConnection(scope).label;
+  const tenant = scope.delegatedTenant
+    ? vscode.l10n.t('{0} via {1}', scope.delegatedTenant.routeName, connection)
+    : connection;
   while (true) {
     const inventory = await manager.readNamespaceInventory(scope, AbortSignal.timeout(5000)).catch(() => undefined);
     manager.assertNamespaceScope(scope);
-    const names = offerCreate ? (inventory?.names ?? []) : buildSelectableNamespaces(inventory?.names ?? []);
+    const names = pendingLocator ? (inventory?.names ?? []) : buildSelectableNamespaces(inventory?.names ?? []);
     const choices = [
       ...names.map((name) => ({
         label: name,
-        description: name === scope.defaultNamespace ? vscode.l10n.t('selected') : undefined,
+        description: !pendingLocator && name === scope.defaultNamespace ? vscode.l10n.t('selected') : undefined,
         action: 'select' as const,
       })),
       { label: vscode.l10n.t('Refresh'), action: 'refresh' as const },
       { label: vscode.l10n.t('Enter exact name'), action: 'exact' as const },
     ];
-    const items: Array<vscode.QuickPickItem & { action: 'select' | 'refresh' | 'exact' | 'create' }> = choices;
-    if (offerCreate && (await manager.getActiveContext()) === scope) {
-      items.push({ label: vscode.l10n.t('$(add) Create namespace'), action: 'create' });
-    }
-    const picked = await vscode.window.showQuickPick(items, {
+    const picked = await vscode.window.showQuickPick(choices, {
+      title: vscode.l10n.t('Select Namespace · {0}', tenant),
       placeHolder: inventory
         ? vscode.l10n.t('Select a namespace for this scope')
         : vscode.l10n.t('Namespace inventory is unavailable. Refresh or enter an exact name.'),
@@ -41,10 +48,6 @@ export async function pickNamespace(manager: ContextManager, offerCreate = false
     manager.assertNamespaceScope(scope);
     if (picked.action === 'refresh') {
       continue;
-    }
-    if (picked.action === 'create') {
-      await vscode.commands.executeCommand('xcsh.createNamespace');
-      return;
     }
     const name =
       picked.action === 'exact'

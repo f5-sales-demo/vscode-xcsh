@@ -174,6 +174,54 @@ describe('verified editor contexts', () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it('keeps the active scope and handoff while Resources recovers another tenant', async () => {
+    const value = manager();
+    const activeId = (await store.createContext(profile)).name;
+    const targetId = (await store.createContext({ ...profile, apiUrl: 'https://other.example.test' })).name;
+    await value.setActiveContext(activeId);
+    const active = await value.getActiveContext();
+    const handoff = await value.getHandoff();
+    state.update.mockClear();
+
+    const source = { profileId: targetId, raw: value.reviewContext(targetId).raw };
+    const target = { tenant: { kind: 'operating' as const } };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    namespaceRead.mockResolvedValueOnce(undefined);
+    await value.stageNamespaceSelection(source, target, 'gone', generation, signal);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.name).toBe(targetId);
+    expect(await value.getNamespaceSelectionContext()).toBe(active);
+    expect(await value.getHandoff()).toEqual(handoff);
+    expect(state.update).not.toHaveBeenCalled();
+    if (!pending) {
+      throw new Error('Missing pending tenant');
+    }
+    await expect(value.setContextNamespace(targetId, 'app', pending, AbortSignal.abort())).rejects.toThrow();
+    expect(await value.getHandoff()).toEqual(handoff);
+    await value.setContextNamespace(targetId, 'app', pending, signal);
+    expect((await value.getHandoff()).selection).toMatchObject({ profileId: targetId, namespace: 'app' });
+    expect(await value.getNamespaceSelectionContext(true)).toBeNull();
+    expect(state.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a Resources selection after the staged connection changes', async () => {
+    const value = manager();
+    const targetId = (await store.createContext(profile)).name;
+    const source = { profileId: targetId, raw: value.reviewContext(targetId).raw };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    await value.stageNamespaceSelection(source, { tenant: { kind: 'operating' } }, 'app', generation, signal);
+    const pending = await value.getNamespaceSelectionContext(true);
+    if (!pending) {
+      throw new Error('Missing pending tenant');
+    }
+    await value.updateContext(targetId, { env: { FIXTURE: 'changed' } });
+    expect(await value.getNamespaceSelectionContext(true)).toBeNull();
+    await expect(value.setContextNamespace(targetId, 'app', pending, signal)).rejects.toThrow('scope changed');
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
   it('binds display names to verified operating namespace reads and profile revisions', async () => {
     const value = manager();
     const saved = await store.createContext(profile);

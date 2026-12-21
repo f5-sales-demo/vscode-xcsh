@@ -207,6 +207,13 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
     vscode.commands.registerCommand('xcsh.selectActiveNamespace', () =>
       withErrorHandling(() => pickNamespace(contextManager), 'Select active namespace'),
     ),
+    vscode.commands.registerCommand('xcsh.selectPendingNamespace', (target?: unknown) =>
+      withErrorHandling(async () => {
+        if (typeof target === 'string' && target) {
+          await pickNamespace(contextManager, target);
+        }
+      }, 'Select namespace in Resources'),
+    ),
   );
 
   // VALIDATE CONTEXT

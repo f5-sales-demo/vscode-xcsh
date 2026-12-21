@@ -19,6 +19,7 @@ import {
   RESOURCE_TYPES,
   type ResourceTypeInfo,
 } from '../api/resourceTypes';
+import { presentConnection } from '../commands/contextPresentation';
 import type { ContextManager } from '../config/contextManager';
 import type { XCSHContext } from '../config/contextTypes';
 import { activeContextLocator } from '../config/contextTypes';
@@ -73,18 +74,13 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
   }
 
   private async getRootItems(): Promise<XCSHTreeItem[]> {
-    const activeContext = await this.contextManager.getActiveContext();
-
+    const [activeContext, pending] = await Promise.all([
+      this.contextManager.getActiveContext(),
+      this.contextManager.getNamespaceSelectionContext(true),
+    ]);
+    const recovery = pending ? [new NamespaceSelectionNode(pending)] : [];
     if (!activeContext) {
-      return (await this.contextManager.getNamespaceSelectionContext())
-        ? [
-            new ErrorNode(
-              vscode.l10n.t('Choose a verified namespace'),
-              vscode.l10n.t('Select an accessible namespace to resume resource operations.'),
-              'xcsh.selectActiveNamespace',
-            ),
-          ]
-        : [];
+      return recovery;
     }
 
     const nodes: XCSHTreeItem[] = [];
@@ -120,7 +116,30 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
         this.contextManager,
       ),
     );
-    return nodes;
+    return [...recovery, ...nodes];
+  }
+}
+
+class NamespaceSelectionNode implements XCSHTreeItem {
+  constructor(private readonly context: XCSHContext) {}
+
+  getTreeItem(): vscode.TreeItem {
+    const connection = presentConnection(this.context).label;
+    const tenant = this.context.delegatedTenant?.routeName ?? connection;
+    const label = vscode.l10n.t('Choose namespace for {0}', tenant);
+    const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
+    item.iconPath = new vscode.ThemeIcon('arrow-swap');
+    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', label, connection) : label;
+    item.command = {
+      command: 'xcsh.selectPendingNamespace',
+      title: label,
+      arguments: [activeContextLocator(this.context)],
+    };
+    return item;
+  }
+
+  getChildren(): Promise<XCSHTreeItem[]> {
+    return Promise.resolve([]);
   }
 }
 
