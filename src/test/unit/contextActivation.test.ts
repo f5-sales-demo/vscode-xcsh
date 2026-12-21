@@ -2,7 +2,6 @@
 
 import * as vscode from 'vscode';
 import { ContextActivationController } from '../../commands/contextActivation';
-import { pickNamespace } from '../../commands/namespacePicker';
 import type { ContextManager } from '../../config/contextManager';
 
 const context = {
@@ -152,23 +151,4 @@ test('managed tenant discovery retries after a failure before applying', async (
   } finally {
     fetchMock.mockRestore();
   }
-});
-
-test('the Resources namespace selector offers retry when inventory is unavailable', async () => {
-  const readNamespaceInventory = jest
-    .fn()
-    .mockRejectedValueOnce(new Error('inventory offline'))
-    .mockResolvedValue({ names: ['default'] });
-  const setContextNamespace = jest.fn();
-  const manager = {
-    getNamespaceSelectionContext: jest.fn().mockResolvedValue(context),
-    assertNamespaceScope: jest.fn(),
-    readNamespaceInventory,
-    setContextNamespace,
-  } as unknown as ContextManager;
-  jest.mocked(vscode.window.showQuickPick).mockImplementationOnce(async (items) => (await items)[0]);
-  jest.mocked(vscode.window.showQuickPick).mockResolvedValueOnce(undefined);
-  await pickNamespace(manager);
-  expect(readNamespaceInventory).toHaveBeenCalledTimes(2);
-  expect(setContextNamespace).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ import {
   XCSH_API_TOKEN,
 } from '@f5-sales-demo/xcsh-f5-core/contexts';
 import * as vscode from 'vscode';
-import type { ContextManager } from '../config/contextManager';
+import { type ContextManager, MissingScopeNamespaceError } from '../config/contextManager';
 import type { XCSHContext } from '../config/contextTypes';
 import { ContextActivationController } from './contextActivation';
 
@@ -163,10 +163,15 @@ export class ContextAddController {
     try {
       const applied = await new ContextActivationController(this.manager).run(name);
       return { name, applied, ...(existing ? { existing: true } : {}) };
-    } catch {
-      await vscode.window.showWarningMessage(
-        vscode.l10n.t('Profile {0} was saved, but the workspace scope was not applied.', name),
-      );
+    } catch (error) {
+      if (error instanceof MissingScopeNamespaceError) {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Select a namespace for the new connection in Resources.'));
+        await vscode.commands.executeCommand('xcsh.openResources');
+      } else {
+        await vscode.window.showWarningMessage(
+          vscode.l10n.t('Profile {0} was saved, but the workspace scope was not applied.', name),
+        );
+      }
       return { name, applied: false, ...(existing ? { existing: true } : {}) };
     }
   }

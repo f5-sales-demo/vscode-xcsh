@@ -617,7 +617,14 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
           this.blockNamespace(profile.context, profile);
         }
       },
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof MissingScopeNamespaceError && this.pendingNamespace?.context !== profile.context) {
+        assertCurrent();
+        this.pendingNamespace = { context: profile.context, profile };
+        this.changed.fire();
+      }
+      throw error;
+    });
     this.rememberOperatingTenantName(profile, tenantFullName);
     if (sameTenant && this.active === current && verified === requested) {
       return false;

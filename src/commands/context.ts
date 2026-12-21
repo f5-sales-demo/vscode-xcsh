@@ -11,7 +11,6 @@ import { ContextBundleController } from './contextBundles';
 import { ContextEditController, type ContextEditTarget } from './contextEdit';
 import { ContextPickerController } from './contextPicker';
 import { showProfileDetails } from './contextPresentation';
-import { pickNamespace } from './namespacePicker';
 import { ScopeController } from './scope/scopeController';
 
 /**
@@ -201,19 +200,6 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         }
       }, 'Manage context env vars');
     }),
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('xcsh.selectActiveNamespace', () =>
-      withErrorHandling(() => pickNamespace(contextManager), 'Select active namespace'),
-    ),
-    vscode.commands.registerCommand('xcsh.selectPendingNamespace', (target?: unknown) =>
-      withErrorHandling(async () => {
-        if (typeof target === 'string' && target) {
-          await pickNamespace(contextManager, target);
-        }
-      }, 'Select namespace in Resources'),
-    ),
   );
 
   // VALIDATE CONTEXT

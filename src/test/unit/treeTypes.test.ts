@@ -3,10 +3,6 @@
 import { TreeItemContext } from '../../tree/treeTypes';
 
 describe('TreeItemContext', () => {
-  it('should have NAMESPACE_BUILTIN context', () => {
-    expect(TreeItemContext.NAMESPACE_BUILTIN).toBe('namespace:builtin');
-  });
-
   it('should have NAMESPACE_ACTIVE context', () => {
     expect(TreeItemContext.NAMESPACE_ACTIVE).toBe('namespace:active');
   });
@@ -49,8 +45,8 @@ describe('TreeItemContext', () => {
   it('should be a readonly object', () => {
     // Test that all keys are present
     const keys = Object.keys(TreeItemContext);
-    expect(keys).toContain('NAMESPACE_BUILTIN');
     expect(keys).toContain('NAMESPACE_ACTIVE');
+    expect(keys).toContain('NAMESPACE_ACTIVE_BUILTIN');
     expect(keys).toContain('NAMESPACE_ACTIVE_BUILTIN');
     expect(keys).toContain('CATEGORY');
     expect(keys).toContain('RESOURCE_TYPE');
@@ -59,6 +55,6 @@ describe('TreeItemContext', () => {
     expect(keys).toContain('SUBSCRIPTION_PLAN');
     expect(keys).toContain('SUBSCRIPTION_QUOTAS');
     expect(keys).toContain('ERROR');
-    expect(keys).toHaveLength(10);
+    expect(keys).toHaveLength(9);
   });
 });

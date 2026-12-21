@@ -18,9 +18,7 @@ export interface XCSHTreeItem {
  * Context value prefixes for tree items
  */
 export const TreeItemContext = {
-  /** Always-present built-in namespaces shown at the tree root (system, shared) */
-  NAMESPACE_BUILTIN: 'namespace:builtin',
-  /** The single selectable/active tenant namespace (default or a custom namespace) */
+  /** The active tenant namespace. */
   NAMESPACE_ACTIVE: 'namespace:active',
   NAMESPACE_ACTIVE_BUILTIN: 'namespace:active:builtin',
   CATEGORY: 'category',
@@ -40,10 +38,6 @@ export const TreeItemContext = {
 export interface NamespaceNodeData {
   name: string;
   profileName: string;
-  /** True for the always-present built-in root namespaces (system, shared) */
-  isBuiltIn?: boolean;
-  /** True for the single selectable/active tenant namespace node (shows the switch action) */
-  isActiveSelector?: boolean;
 }
 
 /**

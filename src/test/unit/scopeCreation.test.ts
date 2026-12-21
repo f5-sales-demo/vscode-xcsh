@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import { verifyDraftCredentials } from '@f5-sales-demo/xcsh-f5-core/contexts';
-import { pickNamespace } from '../../commands/namespacePicker';
 import { promptScopeToken, QuickScopeView } from '../../commands/scope/quickScopeView';
 import { ScopeController } from '../../commands/scope/scopeController';
 import type { ContextManager } from '../../config/contextManager';
@@ -10,7 +9,6 @@ jest.mock('@f5-sales-demo/xcsh-f5-core/contexts', () => ({
   ...jest.requireActual('@f5-sales-demo/xcsh-f5-core/contexts'),
   verifyDraftCredentials: jest.fn(),
 }));
-jest.mock('../../commands/namespacePicker', () => ({ pickNamespace: jest.fn() }));
 jest.mock('../../commands/scope/quickScopeView', () => ({
   ...jest.requireActual('../../commands/scope/quickScopeView'),
   promptScopeToken: jest.fn(),
@@ -66,7 +64,6 @@ test('creation reviews, saves, and applies the connection without opening namesp
       1,
       expect.any(AbortSignal),
     );
-    expect(pickNamespace).not.toHaveBeenCalled();
     expect(calls).toEqual(['save', 'apply']);
   } finally {
     controller.dispose();

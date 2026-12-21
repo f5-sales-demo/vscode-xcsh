@@ -205,6 +205,21 @@ describe('verified editor contexts', () => {
     expect(state.update).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the old scope when applying a new connection whose default namespace is missing', async () => {
+    const value = manager();
+    const activeId = (await store.createContext(profile)).name;
+    const targetId = (await store.createContext({ ...profile, apiUrl: 'https://other.example.test' })).name;
+    await value.setActiveContext(activeId);
+    namespaceRead.mockResolvedValueOnce(undefined);
+
+    await expect(value.setActiveContext(targetId)).rejects.toThrow('Namespace default was not found');
+    expect(await value.getActiveContextName()).toBe(activeId);
+    const pending = await value.getNamespaceSelectionContext(true);
+    expect(pending?.name).toBe(targetId);
+    await value.setContextNamespace(targetId, 'apps', pending ?? undefined);
+    expect((await value.getHandoff()).selection).toMatchObject({ profileId: targetId, namespace: 'apps' });
+  });
+
   it('rejects a Resources selection after the staged connection changes', async () => {
     const value = manager();
     const targetId = (await store.createContext(profile)).name;

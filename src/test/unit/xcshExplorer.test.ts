@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
+import * as vscode from 'vscode';
+import { registerNamespaceCommands } from '../../commands/namespace';
+import type { ContextManager } from '../../config/contextManager';
 import type { XCSHContext } from '../../config/contextTypes';
-import { buildNamespacePickChoices, buildSelectableNamespaces, XCSHExplorerProvider } from '../../tree/xcshExplorer';
+import { NamespaceChoiceNode, XCSHExplorerProvider } from '../../tree/xcshExplorer';
 import { XCSHApiError } from '../../utils/errors';
 
 const NAMESPACES = ['b-x', 'a-franklin', 'default', 'system', 'shared'];
@@ -17,67 +20,30 @@ function makeProvider(defaultNamespace: string) {
   return new XCSHExplorerProvider(contextManager, clientFactory as never);
 }
 
-describe('buildSelectableNamespaces', () => {
-  it('excludes system and shared, lists default first then the rest alphabetically', () => {
-    expect(buildSelectableNamespaces(['b-x', 'a-franklin', 'default', 'system', 'shared'])).toEqual([
-      'default',
-      'a-franklin',
-      'b-x',
-    ]);
-  });
-
-  it('omits default when the tenant has no default namespace', () => {
-    expect(buildSelectableNamespaces(['system', 'shared', 'c-ns', 'a-ns'])).toEqual(['a-ns', 'c-ns']);
-  });
-
-  it('returns an empty list when only built-in root namespaces exist', () => {
-    expect(buildSelectableNamespaces(['system', 'shared'])).toEqual([]);
-  });
-});
-
-describe('buildNamespacePickChoices', () => {
-  it('lists default first, then custom namespaces alphabetically, with a custom-entry option last', () => {
-    expect(buildNamespacePickChoices(['b-x', 'a-franklin', 'default', 'system', 'shared'])).toEqual([
-      { name: 'default', isCustom: false },
-      { name: 'a-franklin', isCustom: false },
-      { name: 'b-x', isCustom: false },
-      { name: '', isCustom: true },
-    ]);
-  });
-
-  it('excludes system and shared but keeps the custom-entry option', () => {
-    expect(buildNamespacePickChoices(['system', 'shared', 'c-ns', 'a-ns'])).toEqual([
-      { name: 'a-ns', isCustom: false },
-      { name: 'c-ns', isCustom: false },
-      { name: '', isCustom: true },
-    ]);
-  });
-
-  it('offers only the custom-entry option when no selectable namespaces exist', () => {
-    expect(buildNamespacePickChoices(['system', 'shared'])).toEqual([{ name: '', isCustom: true }]);
-    expect(buildNamespacePickChoices([])).toEqual([{ name: '', isCustom: true }]);
-  });
-});
-
 describe('XCSHExplorerProvider root items', () => {
-  it('renders system, shared, then the active namespace node', async () => {
+  it('renders the active namespace and every available namespace as a direct choice', async () => {
     const provider = makeProvider('demo-app');
     const roots = await provider.getChildren();
     const items = roots.map((node) => node.getTreeItem());
 
-    expect(items.map((i) => i.label)).toEqual(['system', 'shared', 'demo-app']);
-    expect(items[0]?.contextValue).toBe('namespace:builtin');
-    expect(items[1]?.contextValue).toBe('namespace:builtin');
-    expect(items[2]?.contextValue).toBe('namespace:active');
+    expect(items.map((item) => item.label)).toEqual(['demo-app', 'default', 'a-franklin', 'b-x', 'shared', 'system']);
+    expect(items[0]?.contextValue).toBe('namespace:active');
+    for (const [i, item] of items.entries()) {
+      if (i > 0) {
+        expect(item.command).toMatchObject({ command: 'xcsh.useNamespace', arguments: [roots[i]] });
+      }
+    }
   });
 
-  it('renders the verified default namespace with its selector', async () => {
+  it('displays the verified default once and keeps it expandable', async () => {
     const provider = makeProvider('default');
     const roots = await provider.getChildren();
     const items = roots.map((node) => node.getTreeItem());
 
-    expect(items.map((i) => i.label)).toEqual(['system', 'shared', 'default']);
-    expect(items[2]?.contextValue).toBe('namespace:active:builtin');
+    expect(items.map((item) => item.label)).toEqual(['default', 'a-franklin', 'b-x', 'shared', 'system']);
+    expect(items[0]?.collapsibleState).toBe(vscode.TreeItemCollapsibleState.Collapsed);
+    expect(items[0]?.command).toBeUndefined();
+    expect(items[0]?.contextValue).toBe('namespace:active:builtin');
   });
 
   it('returns no items when there is no active context', async () => {
@@ -89,22 +55,41 @@ describe('XCSHExplorerProvider root items', () => {
     expect(await provider.getChildren()).toEqual([]);
   });
 
-  it('offers namespace recovery for a different tenant alongside the active namespace', async () => {
-    const active = { name: 'active', apiUrl: 'https://current.example.test', defaultNamespace: 'current' };
-    const pending = { name: 'candidate', apiUrl: 'https://target.example.test', defaultNamespace: 'missing' };
-    const manager = {
-      getActiveContext: jest.fn().mockResolvedValue(active),
-      getNamespaceSelectionContext: jest.fn().mockResolvedValue(pending),
-      readNamespaceInventory: jest.fn().mockResolvedValue({ names: ['current'] }),
-    };
-    const provider = new XCSHExplorerProvider(manager as never, jest.fn() as never);
-    const [recovery, activeNamespace] = (await provider.getChildren()).map((node) => node.getTreeItem());
-    expect(recovery).toMatchObject({ label: 'target', description: 'Select namespace' });
-    expect(recovery?.command).toMatchObject({
-      command: 'xcsh.selectPendingNamespace',
-      arguments: [expect.stringMatching(/^candidate\./)],
-    });
-    expect(activeNamespace?.label).toBe('current');
+  it.each([true, false])(
+    'lists recovery namespaces under the pending tenant (existing scope: %s)',
+    async (hasActive) => {
+      const active = { name: 'active', apiUrl: 'https://current.example.test', defaultNamespace: 'current' };
+      const pending = { name: 'candidate', apiUrl: 'https://target.example.test', defaultNamespace: 'missing' };
+      const manager = {
+        getActiveContext: jest.fn().mockResolvedValue(hasActive ? active : null),
+        getNamespaceSelectionContext: jest.fn().mockResolvedValue(pending),
+        readNamespaceInventory: jest.fn((scope) =>
+          Promise.resolve({ names: scope === pending ? ['system', 'apps'] : ['current'] }),
+        ),
+      };
+      const provider = new XCSHExplorerProvider(manager as never, jest.fn() as never);
+      const [recovery, activeNamespace] = await provider.getChildren();
+      expect(recovery?.getTreeItem()).toMatchObject({
+        label: 'target',
+        description: 'Select namespace',
+        collapsibleState: vscode.TreeItemCollapsibleState.Expanded,
+      });
+      expect(recovery?.getTreeItem().command).toBeUndefined();
+      const choices = await provider.getChildren(recovery);
+      expect(choices.map((node) => node.getTreeItem().label)).toEqual(['apps', 'system']);
+      expect(choices[0]?.getTreeItem().command).toMatchObject({
+        command: 'xcsh.useNamespace',
+        arguments: [choices[0]],
+      });
+      expect(activeNamespace?.getTreeItem().label).toBe(hasActive ? 'current' : undefined);
+    },
+  );
+
+  it('keeps a recovered built-in namespace as a single active row', async () => {
+    const roots = await makeProvider('system').getChildren();
+    const system = roots.filter((node) => node.getTreeItem().label === 'system');
+    expect(system).toHaveLength(1);
+    expect(system[0]?.getTreeItem().contextValue).toBe('namespace:active:builtin');
   });
 
   it.each([
@@ -122,10 +107,43 @@ describe('XCSHExplorerProvider root items', () => {
     } as never;
     const provider = new XCSHExplorerProvider(contextManager, jest.fn().mockRejectedValue(error) as never);
 
-    const [node] = await provider.getChildren();
+    const [node, exact] = await provider.getChildren();
     const item = node?.getTreeItem();
     expect(item?.label).toBe(title);
     expect(item?.command?.command).toBe(command);
     expect(item?.command?.arguments).toEqual(args);
+    expect(exact?.getTreeItem()).toMatchObject({
+      label: 'Enter exact namespace name',
+      command: { command: 'xcsh.useNamespace' },
+    });
   });
+});
+
+test('a Resources row applies its bound namespace and a stale row cannot select again', async () => {
+  const scope = {
+    name: 'candidate',
+    apiUrl: 'https://target.example.test',
+    defaultNamespace: 'missing',
+    apiToken: 'synthetic',
+  };
+  const manager = { assertNamespaceScope: jest.fn(), setContextNamespace: jest.fn().mockResolvedValue(undefined) };
+  const extension = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+  registerNamespaceCommands(extension, manager as unknown as ContextManager, {} as XCSHExplorerProvider);
+  const row = new NamespaceChoiceNode(scope, 'apps').getTreeItem();
+  const select = jest
+    .mocked(vscode.commands.registerCommand)
+    .mock.calls.find(([id]) => id === row.command?.command)?.[1];
+  expect(select).toBeDefined();
+  await select?.(...(row.command?.arguments ?? []));
+
+  expect(manager.assertNamespaceScope).toHaveBeenCalledWith(scope);
+  expect(manager.setContextNamespace).toHaveBeenCalledWith('candidate', 'apps', scope, expect.any(AbortSignal));
+  expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+  expect(vscode.window.showInputBox).not.toHaveBeenCalled();
+
+  manager.assertNamespaceScope.mockImplementationOnce(() => {
+    throw new Error('The active scope changed');
+  });
+  await select?.(...(row.command?.arguments ?? []));
+  expect(manager.setContextNamespace).toHaveBeenCalledTimes(1);
 });

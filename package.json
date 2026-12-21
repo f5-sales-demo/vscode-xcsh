@@ -770,11 +770,6 @@
           "group": "1_resource@4"
         },
         {
-          "command": "xcsh.selectActiveNamespace",
-          "when": "view == xcsh.explorer && viewItem =~ /^namespace[:]active(?:[:]builtin)?$/",
-          "group": "inline"
-        },
-        {
           "command": "xcsh.deleteNamespace",
           "when": "view == xcsh.explorer && viewItem =~ /^namespace[:]active$/",
           "group": "1_namespace@1"

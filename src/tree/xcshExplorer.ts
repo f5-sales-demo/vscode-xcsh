@@ -3,7 +3,6 @@
 import * as vscode from 'vscode';
 import { XCSHClient } from '../api/client';
 import {
-  BUILT_IN_NAMESPACES,
   getCategorizedResourceTypesForNamespace,
   getCategoryIcon,
   getCommonErrors,
@@ -51,7 +50,6 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
 
   private readonly contextManager: ContextManager;
   private readonly clientFactory: (ctx: XCSHContext) => Promise<XCSHClient>;
-  private readonly logger = getLogger();
 
   constructor(contextManager: ContextManager, clientFactory: (ctx: XCSHContext) => Promise<XCSHClient>) {
     this.contextManager = contextManager;
@@ -78,109 +76,103 @@ export class XCSHExplorerProvider implements vscode.TreeDataProvider<XCSHTreeIte
       this.contextManager.getActiveContext(),
       this.contextManager.getNamespaceSelectionContext(true),
     ]);
-    const recovery = pending ? [new NamespaceSelectionNode(pending)] : [];
+    const recovery = pending ? [new PendingNamespaceNode(pending, this.contextManager)] : [];
     if (!activeContext) {
       return recovery;
     }
 
-    const nodes: XCSHTreeItem[] = [];
-    try {
-      const inventory = await this.contextManager.readNamespaceInventory(activeContext, AbortSignal.timeout(5000));
-      for (const name of ROOT_BUILT_IN_NAMESPACES) {
-        if (inventory.names.includes(name)) {
-          nodes.push(
-            new NamespaceNode(
-              { name, profileName: activeContextLocator(activeContext), isBuiltIn: true },
-              this.clientFactory,
-              this.contextManager,
-            ),
-          );
-        }
-      }
-    } catch (error) {
-      this.logger.error('resource.operation.failed');
-      const failure = classifyExplorerError(error, activeContext.name);
-      nodes.push(new ErrorNode(failure.title, failure.message, failure.command, failure.commandArguments));
-    }
+    const entries = await loadNamespaceEntries(activeContext, this.contextManager);
     if ((await this.contextManager.getActiveContext()) !== activeContext) {
       return [];
     }
-    nodes.push(
-      new NamespaceNode(
-        {
-          name: activeContext.defaultNamespace,
-          profileName: activeContextLocator(activeContext),
-          isActiveSelector: true,
-        },
-        this.clientFactory,
-        this.contextManager,
-      ),
-    );
-    return [...recovery, ...nodes];
+    const active = activeContext.defaultNamespace;
+    const locator = activeContextLocator(activeContext);
+    const selected = new NamespaceNode({ name: active, profileName: locator }, this.clientFactory, this.contextManager);
+    const choices = entries.names
+      .filter((name) => name !== active)
+      .map((name) => new NamespaceChoiceNode(activeContext, name));
+    return [...recovery, ...entries.status, selected, ...choices];
   }
 }
 
-class NamespaceSelectionNode implements XCSHTreeItem {
-  constructor(private readonly context: XCSHContext) {}
+async function loadNamespaceEntries(context: XCSHContext, manager: ContextManager) {
+  try {
+    const { names } = await manager.readNamespaceInventory(context, AbortSignal.timeout(5000));
+    const sorted = [...new Set(names)].sort(
+      (a, b) => Number(b === 'default') - Number(a === 'default') || a.localeCompare(b),
+    );
+    const status = sorted.length ? [] : [new NamespaceChoiceNode(context)];
+    return { names: sorted, status };
+  } catch (error) {
+    getLogger().error('resource.operation.failed');
+    const failure = classifyExplorerError(error, context.name);
+    return {
+      names: [],
+      status: [
+        new ErrorNode(failure.title, failure.message, failure.command, failure.commandArguments),
+        new NamespaceChoiceNode(context),
+      ],
+    };
+  }
+}
+
+class PendingNamespaceNode implements XCSHTreeItem {
+  constructor(
+    private readonly context: XCSHContext,
+    private readonly manager: ContextManager,
+  ) {}
 
   getTreeItem(): vscode.TreeItem {
     const connection = presentConnection(this.context).label;
     const tenant = this.context.delegatedTenant?.routeName ?? connection;
-    const action = vscode.l10n.t('Choose namespace for {0}', tenant);
-    const item = new vscode.TreeItem(tenant, vscode.TreeItemCollapsibleState.None);
-    item.iconPath = new vscode.ThemeIcon('arrow-swap');
+    const item = new vscode.TreeItem(tenant, vscode.TreeItemCollapsibleState.Expanded);
+    item.iconPath = new vscode.ThemeIcon('organization');
     item.description = vscode.l10n.t('Select namespace');
-    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', action, connection) : action;
-    item.command = {
-      command: 'xcsh.selectPendingNamespace',
-      title: action,
-      arguments: [activeContextLocator(this.context)],
-    };
+    item.tooltip = this.context.delegatedTenant ? vscode.l10n.t('{0} via {1}', tenant, connection) : tenant;
+    return item;
+  }
+
+  async getChildren(): Promise<XCSHTreeItem[]> {
+    const { names, status } = await loadNamespaceEntries(this.context, this.manager);
+    if ((await this.manager.getNamespaceSelectionContext(true)) !== this.context) {
+      return [];
+    }
+    return [...status, ...names.map((name) => new NamespaceChoiceNode(this.context, name))];
+  }
+}
+
+export class NamespaceChoiceNode implements XCSHTreeItem {
+  // Keep credentials on the extension-host object, outside serialized tree data.
+  readonly #scope: XCSHContext;
+
+  constructor(
+    scope: XCSHContext,
+    readonly namespace?: string,
+  ) {
+    this.#scope = scope;
+  }
+
+  get scope(): XCSHContext {
+    return this.#scope;
+  }
+
+  getTreeItem(): vscode.TreeItem {
+    const item = new vscode.TreeItem(
+      this.namespace ?? vscode.l10n.t('Enter exact namespace name'),
+      vscode.TreeItemCollapsibleState.None,
+    );
+    item.iconPath = new vscode.ThemeIcon(this.namespace ? 'folder' : 'edit');
+    const title = this.namespace
+      ? vscode.l10n.t('Set active namespace to {0}', this.namespace)
+      : vscode.l10n.t('Enter exact namespace name');
+    item.tooltip = title;
+    item.command = { command: 'xcsh.useNamespace', title, arguments: [this] };
     return item;
   }
 
   getChildren(): Promise<XCSHTreeItem[]> {
     return Promise.resolve([]);
   }
-}
-
-/**
- * Built-in namespaces shown as always-present, expandable root nodes. Excludes
- * `default`, which the tenant ships as its system-created namespace but which
- * otherwise behaves like any user namespace — it is chosen via the active-namespace
- * selector instead of being pinned at the root.
- */
-const ROOT_BUILT_IN_NAMESPACES: readonly string[] = BUILT_IN_NAMESPACES.filter((n) => n !== 'default');
-
-/**
- * Build the list of selectable tenant namespaces for the active-namespace picker:
- * every namespace except the always-shown root built-ins (`system`, `shared`), with
- * `default` first (the tenant's system-created namespace) then the rest alphabetically.
- */
-export function buildSelectableNamespaces(names: string[]): string[] {
-  const selectable = names.filter((n) => !ROOT_BUILT_IN_NAMESPACES.includes(n));
-  const hasDefault = selectable.includes('default');
-  const rest = selectable.filter((n) => n !== 'default').sort((a, b) => a.localeCompare(b));
-  return hasDefault ? ['default', ...rest] : rest;
-}
-
-/** One choice offered by the default-namespace picker in the add-context flow. */
-export interface NamespacePickChoice {
-  /** Enumerated namespace name; empty for the trailing custom-entry option. */
-  name: string;
-  /** True only for the "enter a custom namespace" option shown last. */
-  isCustom: boolean;
-}
-
-/**
- * Build the default-namespace picker choices for the add-context flow: the
- * selectable tenant namespaces (`default` first, then custom alphabetically,
- * `system`/`shared` hidden) followed by a custom-entry option so a namespace that
- * does not exist yet can still be typed. The custom option is always present, so
- * the picker is never empty.
- */
-export function buildNamespacePickChoices(names: string[]): NamespacePickChoice[] {
-  return [...buildSelectableNamespaces(names).map((name) => ({ name, isCustom: false })), { name: '', isCustom: true }];
 }
 
 /**
@@ -195,14 +187,11 @@ export class NamespaceNode implements XCSHTreeItem {
 
   getTreeItem(): vscode.TreeItem {
     const item = new vscode.TreeItem(this.data.name, vscode.TreeItemCollapsibleState.Collapsed);
-    // The active/selectable tenant namespace carries the inline switch action; the
-    // built-in root namespaces (system, shared) are fixed.
-    const activeType = isBuiltInNamespace(this.data.name)
+    item.contextValue = isBuiltInNamespace(this.data.name)
       ? TreeItemContext.NAMESPACE_ACTIVE_BUILTIN
       : TreeItemContext.NAMESPACE_ACTIVE;
-    item.contextValue = this.data.isActiveSelector ? activeType : TreeItemContext.NAMESPACE_BUILTIN;
-    item.iconPath = new vscode.ThemeIcon(this.data.isActiveSelector ? 'folder-active' : 'folder');
-    item.tooltip = `${vscode.l10n.t('Namespace name')}: ${this.data.name}`;
+    item.iconPath = new vscode.ThemeIcon('folder-active');
+    item.tooltip = vscode.l10n.t('Active namespace: {0}', this.data.name);
     return item;
   }
 
