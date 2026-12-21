@@ -34,7 +34,6 @@ import {
   presentRecentScope,
   profileDetails,
 } from '../contextPresentation';
-import { pickNamespace } from '../namespacePicker';
 import { EditorScopeView } from './editorScopeView';
 import { promptScopeToken, QuickScopeView } from './quickScopeView';
 import type { ScopeRow, ScopeScreen, ScopeView } from './scopeView';
@@ -62,7 +61,6 @@ export class ScopeController {
   private tenant?: ScopeTenant;
   private namespace = '';
   private search = '';
-  private namespaceFollowup?: XCSHContext;
   private returnToProfiles?: () => void;
   private returnToTenant?: () => void;
 
@@ -106,9 +104,6 @@ export class ScopeController {
         }
       }
       await this.closed;
-      if (this.namespaceFollowup) {
-        await pickNamespace(this.manager, true, this.namespaceFollowup);
-      }
     } finally {
       this.dispose();
     }
@@ -286,13 +281,11 @@ export class ScopeController {
         if (context.apiUrl !== draft.apiUrl || context.apiToken !== draft.apiToken) {
           throw new ContextError(vscode.l10n.t('The saved profile changed. Select it again.'));
         }
-        // A verified initial namespace enables the workspace binding before the user selects another one.
+        // The workspace binding needs a verified namespace before Resources can open.
         await this.manager.applyExactScope({ profileId: name, raw }, OPERATING, 'default', this.generation, signal);
-        const active = await this.manager.getActiveContext();
-        return active?.name === name && active.apiUrl === draft.apiUrl && !active.delegatedTenant ? active : undefined;
       },
-      (active) => {
-        this.namespaceFollowup = active;
+      () => {
+        void vscode.window.showInformationMessage(vscode.l10n.t('Profile saved and applied.'));
         this.dispose();
       },
       (error) => {

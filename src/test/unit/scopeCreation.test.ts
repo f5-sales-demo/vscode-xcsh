@@ -16,7 +16,7 @@ jest.mock('../../commands/scope/quickScopeView', () => ({
   promptScopeToken: jest.fn(),
 }));
 
-test('creation reviews and saves the connection before applying it and offering namespace selection', async () => {
+test('creation reviews, saves, and applies the connection without opening namespace selection', async () => {
   const draft = { apiUrl: 'https://demo.example.test', apiToken: 'fixture-token' };
   const active = { ...draft, name: 'profile-id', defaultNamespace: 'default' };
   jest.mocked(promptScopeToken).mockResolvedValue({ value: draft.apiToken, action: 'accept' });
@@ -34,14 +34,9 @@ test('creation reviews and saves the connection before applying it and offering 
     calls.push('apply');
     return Promise.resolve(true);
   });
-  jest.mocked(pickNamespace).mockImplementation(() => {
-    calls.push('namespace');
-    return Promise.resolve();
-  });
   const manager = {
     beginScopeReview: jest.fn().mockResolvedValue(1),
     getContexts: jest.fn().mockResolvedValue([]),
-    getActiveContext: jest.fn().mockResolvedValue(active),
     reviewContext: jest.fn().mockReturnValue({ context: active, raw: 'reviewed' }),
     saveScopeDraft,
     applyExactScope,
@@ -71,8 +66,8 @@ test('creation reviews and saves the connection before applying it and offering 
       1,
       expect.any(AbortSignal),
     );
-    expect(pickNamespace).toHaveBeenCalledWith(manager, true, active);
-    expect(calls).toEqual(['save', 'apply', 'namespace']);
+    expect(pickNamespace).not.toHaveBeenCalled();
+    expect(calls).toEqual(['save', 'apply']);
   } finally {
     controller.dispose();
     show.mockRestore();

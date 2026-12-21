@@ -161,7 +161,7 @@ export class ContextAddController {
 
   private async applySaved(name: string, existing = false): Promise<ContextAddResult> {
     try {
-      const applied = await new ContextActivationController(this.manager).run(name, true);
+      const applied = await new ContextActivationController(this.manager).run(name);
       return { name, applied, ...(existing ? { existing: true } : {}) };
     } catch {
       await vscode.window.showWarningMessage(
