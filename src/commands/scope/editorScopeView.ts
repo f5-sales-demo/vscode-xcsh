@@ -44,11 +44,12 @@ export class EditorScopeView implements ScopeView {
       status,
       error,
       busy,
-      rows: rows?.map(({ label, description, detail, group, action, details }) => ({
+      rows: rows?.map(({ label, description, detail, group, primary, action, details }) => ({
         label,
         description,
         detail,
         group,
+        primary,
         action: Boolean(action),
         details: Boolean(details),
       })),
@@ -112,15 +113,18 @@ function editorHtml(nonce: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style nonce="${nonce}">
   body { max-width: 60rem; margin: 1.5rem auto; padding: 0 clamp(.75rem, 3vw, 1.5rem); color: var(--vscode-editor-foreground); }
-  h1 { margin: 0 0 1rem; }
+  h1 { margin: 0 0 1rem; overflow-wrap: anywhere; }
   h2 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
   #progress, small { color: var(--vscode-descriptionForeground); }
   #destination { border-inline-start: 2px solid var(--vscode-focusBorder); padding-inline-start: 1rem; margin: 1rem 0; overflow-wrap: anywhere; }
   #status[data-error="true"] { color: var(--vscode-errorForeground); }
   label { display: block; margin-block: .75rem .25rem; }
   button, input { font: inherit; padding: .45rem .65rem; border: 1px solid transparent; }
-  button { color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; }
-  button:hover { background: var(--vscode-button-hoverBackground); }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); cursor: pointer; }
+  button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  button.primary:hover { background: var(--vscode-button-hoverBackground); }
+  button.primary small { color: inherit; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
   input { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border-color: var(--vscode-input-border, currentColor); }
   #field { width: min(100%, 28rem); box-sizing: border-box; margin-inline-end: .5rem; }
@@ -135,10 +139,13 @@ function editorHtml(nonce: string): string {
     #rows .connection .details { justify-self: end; margin-block-start: .125rem; padding: .25rem .5rem; }
   }
   #rows p { overflow-wrap: anywhere; }
-  #rows button:has(small) { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-  #rows button:has(small):hover { background: var(--vscode-button-secondaryHoverBackground); }
   small { display: block; margin-top: .25rem; }
   #back { margin-top: 1rem; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  @media (max-width: 180px) {
+    body { padding: 0 .35rem; }
+    h1 { font-size: 1rem; }
+    button, input { padding-inline: .25rem; }
+  }
 </style>
 </head>
 <body>
@@ -207,6 +214,7 @@ function editorHtml(nonce: string): string {
     (model.rows || []).forEach((row, index) => {
       if (row.group && group !== row.group) rows.append(element('h2', group = row.group));
       const button = element(row.action ? 'button' : 'p', row.label);
+      if (row.primary) button.classList.add('primary');
       button.dataset.key = [row.group, row.label, row.description, row.detail].join('|');
       for (const text of [row.description, row.detail]) if (text) button.append(element('small', text));
       if (row.action) button.onclick = () => send('row', { index, revision });

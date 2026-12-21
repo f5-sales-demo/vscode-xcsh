@@ -42,6 +42,7 @@ import type { ScopeRow, ScopeScreen, ScopeView } from './scopeView';
 const OPERATING: ScopeTenant = { tenant: { kind: 'operating' } };
 const RECENT_FOR_MS = 24 * 60 * 60 * 1000;
 type Screen = Omit<ScopeScreen, 'title' | 'total'>;
+export type ScopeReview = 'automatic' | 'always' | 'exactRecent';
 
 export class ScopeController {
   private static readonly current = new WeakMap<ContextManager, ScopeController>();
@@ -52,6 +53,7 @@ export class ScopeController {
   private readonly complete: () => void;
   readonly closed: Promise<void>;
   private request?: AbortController;
+  private showProgress = true;
   private generation = 0;
   private endpoint = '';
   private token = '';
@@ -68,7 +70,7 @@ export class ScopeController {
     private readonly manager: ContextManager,
     private readonly mode: 'create' | 'apply',
     private readonly surface: 'quickInput' | 'editor',
-    private readonly direct: boolean,
+    private readonly reviewMode: ScopeReview,
   ) {
     this.title = mode === 'create' ? vscode.l10n.t('Create Profile') : vscode.l10n.t('Apply Context');
     let complete = () => {};
@@ -82,7 +84,8 @@ export class ScopeController {
         : new EditorScopeView(this.title, () => this.dispose());
   }
 
-  async run(initial?: string | VerifiedScopeHistoryEntry): Promise<void> {
+  async run(initial?: string | VerifiedScopeHistoryEntry, { showProgress = true } = {}): Promise<void> {
+    this.showProgress = showProgress;
     ScopeController.current.get(this.manager)?.dispose();
     ScopeController.current.set(this.manager, this);
     try {
@@ -105,6 +108,10 @@ export class ScopeController {
         }
       }
       await this.closed;
+    } catch (error) {
+      if (!this.lifetime.signal.aborted) {
+        throw error;
+      }
     } finally {
       this.dispose();
     }
@@ -128,6 +135,7 @@ export class ScopeController {
 
   private show(screen: Screen): void {
     if (!this.lifetime.signal.aborted) {
+      this.showProgress = true;
       const { back } = screen;
       this.view.show({
         title: this.title,
@@ -152,7 +160,9 @@ export class ScopeController {
     this.request?.abort();
     const request = new AbortController();
     this.request = request;
-    this.show({ ...screen, busy: true });
+    if (this.showProgress) {
+      this.show({ ...screen, busy: true });
+    }
     try {
       const result = await operation(request.signal);
       if (!request.signal.aborted) {
@@ -272,6 +282,7 @@ export class ScopeController {
       rows: [
         {
           label: vscode.l10n.t('Save connection · {0}', label),
+          primary: true,
           detail,
           action: () => this.createConnection(draft),
         },
@@ -447,11 +458,9 @@ export class ScopeController {
   private canApplyRecent(entry: VerifiedScopeHistoryEntry, raw: string): boolean {
     const age = Date.now() - Date.parse(entry.verifiedAt);
     return (
-      this.direct &&
       (entry.selection.tenant.kind === 'operating' || Boolean(entry.routeName)) &&
-      age >= 0 &&
-      age < RECENT_FOR_MS &&
-      this.manager.isCurrentScopeHistory(entry, raw)
+      this.manager.isCurrentScopeHistory(entry, raw) &&
+      (this.reviewMode === 'automatic' || (this.reviewMode === 'exactRecent' && age >= 0 && age < RECENT_FOR_MS))
     );
   }
 
@@ -470,7 +479,7 @@ export class ScopeController {
       }
       const target = { tenant: selection.tenant, routeName };
       const back = () => this.pickProfile();
-      if (fastRaw === raw && this.canApplyRecent(entry, raw)) {
+      if (this.reviewMode === 'automatic' || (fastRaw === raw && this.canApplyRecent(entry, raw))) {
         this.apply(target, selection.namespace);
       } else {
         this.prepareScope(target, selection.namespace, back);
@@ -575,17 +584,15 @@ export class ScopeController {
       return;
     }
 
-    const rows: ScopeRow[] = [
-      operatingRow,
-      ...page.tenants.map(({ routeName, tenantId }) => {
-        const { label, fullName } = presentManagedTenant(routeName, tenantId);
-        return {
-          label,
-          detail: fullName,
-          action: () => this.chooseTenant({ tenant: { kind: 'managed', tenantId }, routeName }, returnToPage),
-        };
-      }),
-    ];
+    const managedRows: ScopeRow[] = page.tenants.map(({ routeName, tenantId }) => {
+      const { label, fullName } = presentManagedTenant(routeName, tenantId);
+      return {
+        label,
+        detail: fullName,
+        action: () => this.chooseTenant({ tenant: { kind: 'managed', tenantId }, routeName }, returnToPage),
+      };
+    });
+    const rows = value.trim() ? [...managedRows, operatingRow] : [operatingRow, ...managedRows];
     const next = page.next;
     if (next && next !== cursor && !previous.includes(next)) {
       rows.push({
@@ -621,6 +628,10 @@ export class ScopeController {
     const enableDelegation = Boolean(
       this.firstTenantPage && target.tenant.kind === 'managed' && !this.profile.delegatedAccess,
     );
+    if (this.reviewMode === 'automatic' && !enableDelegation) {
+      this.apply(target, namespace);
+      return;
+    }
     this.prepareScope(target, namespace, back, true, enableDelegation);
   }
 
@@ -686,6 +697,7 @@ export class ScopeController {
       rows: [
         {
           label: vscode.l10n.t('Apply · {0}', destination.label),
+          primary: true,
           detail: destination.detail,
           action: () => this.apply(scope, namespace, prepared, enableDelegation),
         },
@@ -719,14 +731,22 @@ export class ScopeController {
           ? prepared.apply(signal)
           : this.manager.applyExactScope(source, target, namespace, this.generation, signal),
       (changed) => {
-        void vscode.window.showInformationMessage(
-          changed
-            ? vscode.l10n.t('Workspace scope applied.')
-            : vscode.l10n.t('This workspace scope is already active.'),
-        );
+        if (this.reviewMode !== 'automatic') {
+          void vscode.window.showInformationMessage(
+            changed
+              ? vscode.l10n.t('Workspace scope applied.')
+              : vscode.l10n.t('This workspace scope is already active.'),
+          );
+        }
         this.dispose();
       },
-      (error) => this.scopeError(error, target, namespace, enableDelegation),
+      (error) => {
+        if (this.reviewMode === 'automatic' && !enableDelegation && error instanceof MissingScopeNamespaceError) {
+          this.openResources(source, target, namespace, false);
+        } else {
+          this.scopeError(error, target, namespace, enableDelegation);
+        }
+      },
     );
   }
 

@@ -43,7 +43,7 @@ function scenario() {
       }),
     ),
   };
-  const controller = new ScopeController(manager as unknown as ContextManager, 'create', 'quickInput', false);
+  const controller = new ScopeController(manager as unknown as ContextManager, 'create', 'quickInput', 'always');
   const run = controller.run();
   const screen = () => show.mock.lastCall?.[0];
   const pick = (label: string) =>

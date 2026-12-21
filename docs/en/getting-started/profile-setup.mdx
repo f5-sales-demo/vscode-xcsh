@@ -3,22 +3,22 @@ title: Configure F5 XC connections
 description: Save, verify, and restore F5 Distributed Cloud connections in VS Code and Kiro.
 ---
 
-Open the **Contexts** view and choose **Add Context**. Enter the operating
+Open the **Contexts** view and choose **Create Profile**. Enter the operating
 tenant’s HTTPS URL and API token. xcsh verifies the connection and saves it
 under a UUID in `~/.config/xcsh/contexts/`, or
 `$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
 profiles. Keep the profile files private.
 
-When you select a saved connection or save a new one, xcsh checks for
-managed tenants. A connection with an empty inventory or without Delegated
-Access goes straight to operating tenant review. When managed tenants are
-available, you can choose the operating tenant or search the managed
-tenants by name or ID. Use **Switch Tenant** to check the active connection
-again.
+Choose a saved connection from the **Contexts** dropdown. xcsh checks for
+managed tenants and applies the operating tenant when no choice is needed.
+When managed tenants are available, choose the operating tenant or search
+the managed tenants by name or ID. xcsh verifies and applies the selected
+destination. Use **Switch Tenant** to choose another tenant on the active
+connection. The dropdown shows the verified active context.
 
 ```mermaid
 flowchart TD
-    A["Select a saved connection"] --> D{"Discover managed tenants"}
+    A["Select a connection in Contexts"] --> D{"Discover managed tenants"}
     B["Create a connection"] --> C["Verify credentials and save profile"]
     C --> D
     D -->|"Empty inventory or plain profile without delegated access"| O["Verify operating tenant"]
@@ -28,10 +28,12 @@ flowchart TD
     E -->|"Choose operating"| O
     P -->|"Operating"| O
     P -->|"Managed"| M["Verify managed tenant ID and route"]
-    O --> R["Review the verified destination"]
-    M --> R
-    R -->|"Apply and reverify"| S["Resources lists the tenant's namespaces"]
-    R -->|"Namespace unavailable"| T["Select a replacement in Resources"]
+    O -->|"Verified"| S["Apply context and list namespaces in Resources"]
+    M -->|"Verified"| S
+    M -->|"Profile update required"| R["Approve Delegated Access and SCIM credential retirement"]
+    R --> S
+    O -->|"Namespace unavailable"| T["Select a replacement in Resources"]
+    M -->|"Namespace unavailable"| T
     T --> S
 ```
 
@@ -47,6 +49,8 @@ or managed route changed. If the namespace disappears, select a replacement
 from **Resources**.
 
 ## Manage a connection
+
+Open the **Contexts** view’s More Actions menu to manage saved connections.
 
 - **Edit Context** changes the operating URL or rotates the API token. A
   changed URL requires a new token.

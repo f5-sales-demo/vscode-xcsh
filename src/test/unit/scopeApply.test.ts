@@ -34,7 +34,7 @@ beforeEach(() => {
   });
 });
 
-function scenario(surface: 'quickInput' | 'editor' = 'quickInput') {
+function scenario(surface: 'quickInput' | 'editor' = 'quickInput', behavior: 'always' | 'automatic' = 'always') {
   const manager = {
     beginScopeReview: jest.fn().mockResolvedValue(1),
     getActiveContext: jest.fn().mockResolvedValue(null),
@@ -50,14 +50,87 @@ function scenario(surface: 'quickInput' | 'editor' = 'quickInput') {
   };
   const view = surface === 'editor' ? EditorScopeView.prototype : QuickScopeView.prototype;
   const show = jest.spyOn(view, 'show').mockImplementation(() => {});
-  const controller = new ScopeController(manager as unknown as ContextManager, 'apply', surface, false);
+  const controller = new ScopeController(manager as unknown as ContextManager, 'apply', surface, behavior);
   const dispose = () => {
     controller.dispose();
     show.mockRestore();
   };
   const rows = () => show.mock.lastCall?.[0].rows ?? [];
-  return { manager, controller, rows, dispose };
+  return { manager, controller, show, rows, dispose };
 }
+
+test('a plain connection activates without opening a picker from the sidebar', async () => {
+  const { manager, controller, show, dispose } = scenario('quickInput', 'automatic');
+  manager.applyExactScope.mockResolvedValue(true);
+  try {
+    const run = controller.run(profile.name, { showProgress: false });
+    await new Promise(setImmediate);
+    expect(manager.applyExactScope).toHaveBeenCalledWith(
+      source,
+      { tenant: operating },
+      'gone',
+      1,
+      expect.any(AbortSignal),
+    );
+    expect(manager.prepareExactScope).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    await run;
+  } finally {
+    dispose();
+  }
+});
+
+test('an available managed tenant applies from its chooser without another action', async () => {
+  const { manager, controller, rows, dispose } = scenario('quickInput', 'automatic');
+  manager.reviewContext.mockReturnValue({ context: { ...profile, delegatedAccess: true }, raw: source.raw });
+  manager.discoverScopeTenants.mockResolvedValue({
+    kind: 'available',
+    tenants: [{ tenantId: 'customer-abcd', routeName: 'customer' }],
+  });
+  manager.applyExactScope.mockResolvedValue(true);
+  const run = controller.run(profile.name, { showProgress: false });
+  try {
+    await new Promise(setImmediate);
+    expect(manager.applyExactScope).not.toHaveBeenCalled();
+    rows()
+      .find((row) => row.label === 'customer')
+      ?.action?.();
+    await new Promise(setImmediate);
+    expect(manager.applyExactScope).toHaveBeenCalledWith(
+      source,
+      { tenant: { kind: 'managed', tenantId: 'customer-abcd' }, routeName: 'customer' },
+      'gone',
+      1,
+      expect.any(AbortSignal),
+    );
+    expect(manager.prepareExactScope).not.toHaveBeenCalled();
+    await run;
+  } finally {
+    dispose();
+  }
+});
+
+test('automatic apply opens Resources for a missing namespace without applying a fallback', async () => {
+  const { manager, controller, dispose } = scenario('quickInput', 'automatic');
+  manager.applyExactScope.mockRejectedValue(new MissingScopeNamespaceError('gone'));
+  try {
+    const run = controller.run(profile.name);
+    await new Promise(setImmediate);
+    expect(manager.stageNamespaceSelection).toHaveBeenCalledWith(
+      source,
+      { tenant: operating },
+      'gone',
+      1,
+      expect.any(AbortSignal),
+      false,
+    );
+    await run;
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.openResources');
+    expect(manager.applyExactScope).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+  }
+});
 
 test('a saved connection reviews the verified fallback without offering namespace selection', async () => {
   const { manager, controller, rows, dispose } = scenario();
@@ -155,7 +228,7 @@ test('closing a superseded discovery ignores its late result', async () => {
     }),
   );
   const run = controller.run(profile.name);
-  const next = new ScopeController(manager as unknown as ContextManager, 'apply', 'quickInput', false);
+  const next = new ScopeController(manager as unknown as ContextManager, 'apply', 'quickInput', 'always');
   try {
     await new Promise(setImmediate);
     const signal = manager.discoverScopeTenants.mock.lastCall?.[4];

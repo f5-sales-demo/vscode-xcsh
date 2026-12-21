@@ -12,6 +12,7 @@ import { registerObservabilityCommands } from './commands/observability';
 import { registerScopePrototype } from './commands/scope/registerScopePrototype';
 import { ContextManager } from './config/contextManager';
 import { CloudStatusDashboardProvider } from './providers/cloudStatusDashboardProvider';
+import { ContextSelectorProvider } from './providers/contextSelectorProvider';
 import { HealthcheckFormProvider } from './providers/healthcheckFormProvider';
 import { OnboardingProvider } from './providers/onboardingProvider';
 import { SubscriptionDashboardProvider } from './providers/subscriptionDashboardProvider';
@@ -26,7 +27,6 @@ import { XCSHViewProvider } from './providers/xcshViewProvider';
 import { registerYamlSchemaContributor } from './providers/yamlSchemaContributor';
 import { getSchemaRegistry } from './schema/schemaRegistry';
 import { CloudStatusProvider } from './tree/cloudStatusProvider';
-import { ContextProvider } from './tree/contextProvider';
 import { SubscriptionProvider } from './tree/subscriptionProvider';
 import { XCSHExplorerProvider } from './tree/xcshExplorer';
 import { getLogger, type Logger } from './utils/logger';
@@ -48,7 +48,6 @@ export function activate(context: vscode.ExtensionContext): void {
   const explorerProvider = new XCSHExplorerProvider(contextManager, (scope) =>
     contextManager.getClient(scope.name, scope),
   );
-  const contextProvider = new ContextProvider(contextManager);
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       contextManager.initFileWatcher(workspaceFolder());
@@ -205,11 +204,9 @@ export function activate(context: vscode.ExtensionContext): void {
     canSelectMany: false,
   });
 
-  const contextsView = vscode.window.createTreeView('xcsh.profiles', {
-    treeDataProvider: contextProvider,
-    showCollapseAll: false,
-    canSelectMany: false,
-  });
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider('xcsh.profiles', new ContextSelectorProvider(contextManager)),
+  );
 
   const cloudStatusView = vscode.window.createTreeView('xcsh.cloudStatus', {
     treeDataProvider: cloudStatusProvider,
@@ -233,7 +230,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register context commands
   registerContextCommands(context, contextManager);
-  registerScopePrototype(context, contextManager, contextProvider);
+  registerScopePrototype(context, contextManager);
 
   // Register CRUD commands
   registerNamespaceCommands(context, contextManager, explorerProvider);
@@ -295,7 +292,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Register views
   context.subscriptions.push(explorerView);
-  context.subscriptions.push(contextsView);
   context.subscriptions.push(cloudStatusView);
   context.subscriptions.push(subscriptionView);
 
@@ -311,7 +307,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Listen for context changes
   contextManager.onDidChangeContext(() => {
-    contextProvider.refresh();
     explorerProvider.refresh();
     subscriptionProvider.refresh();
     void updateContextViews();

@@ -5,6 +5,7 @@ export interface ScopeRow {
   description?: string;
   detail?: string;
   group?: string;
+  primary?: boolean;
   action?: () => void;
   details?: () => void;
 }

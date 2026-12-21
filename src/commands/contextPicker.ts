@@ -55,7 +55,7 @@ export class ContextPickerController {
         await this.profileActions(entry.profileId, entry.history);
         continue;
       }
-      await new ScopeController(this.manager, 'apply', 'quickInput', false).run(entry.history ?? entry.profileId);
+      await new ScopeController(this.manager, 'apply', 'quickInput', 'automatic').run(entry.history ?? entry.profileId);
       return;
     }
   }
@@ -193,7 +193,7 @@ export class ContextPickerController {
         await vscode.commands.executeCommand('xcsh.manageScimCredential', name);
         break;
       case 'tenant':
-        await new ScopeController(this.manager, 'apply', 'quickInput', false).run(name);
+        await new ScopeController(this.manager, 'apply', 'quickInput', 'automatic').run(name);
         break;
       default:
         break;

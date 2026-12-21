@@ -167,17 +167,18 @@
             "editor"
           ],
           "default": "released",
-          "description": "Choose the Contexts interaction for this window. Released uses the normal Profiles picker."
+          "description": "Choose an optional Apply Context picker surface. The sidebar context selector is available on all surfaces."
         },
         "xcsh.contextPrototype.review": {
           "type": "string",
           "scope": "window",
           "enum": [
+            "automatic",
             "always",
             "exactRecent"
           ],
-          "default": "always",
-          "description": "Choose whether Apply Context always shows a review or directly applies an unchanged exact recent scope."
+          "default": "automatic",
+          "description": "Choose when the prototype picker reviews a selected destination. The sidebar applies selections automatically."
         }
       }
     },
@@ -225,7 +226,8 @@
         {
           "id": "xcsh.profiles",
           "name": "%view.profiles.name%",
-          "contextualTitle": "%view.profiles.contextualTitle%"
+          "contextualTitle": "%view.profiles.contextualTitle%",
+          "type": "webview"
         },
         {
           "id": "xcsh.subscription",
@@ -246,12 +248,6 @@
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "xcsh.profiles",
-        "contents": "[Create Profile](command:xcsh.createProfilePrototype)"
-      }
-    ],
     "commands": [
       {
         "command": "xcsh.addContext",
@@ -653,11 +649,6 @@
           "group": "navigation@2"
         },
         {
-          "command": "xcsh.openContextPicker",
-          "when": "view == xcsh.profiles && !xcsh.contextPrototype",
-          "group": "navigation@1"
-        },
-        {
           "command": "xcsh.cloudStatus.refresh",
           "when": "view == xcsh.cloudStatus",
           "group": "navigation@1"
@@ -688,47 +679,42 @@
           "group": "navigation@0"
         },
         {
-          "command": "xcsh.applyContextPrototype",
-          "when": "view == xcsh.profiles && xcsh.contextPrototype",
+          "command": "xcsh.switchTenant",
+          "when": "view == xcsh.profiles && xcsh.hasActiveContext",
           "group": "navigation@1"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "xcsh.setActiveContext",
-          "when": "view == xcsh.profiles && viewItem == context && !xcsh.contextPrototype",
-          "group": "inline"
-        },
-        {
-          "command": "xcsh.applyContextPrototype",
-          "when": "view == xcsh.profiles && viewItem == context && xcsh.contextPrototype",
-          "group": "inline"
         },
         {
           "command": "xcsh.showProfileDetails",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles",
           "group": "1_profile@0"
         },
         {
           "command": "xcsh.editContext",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles",
           "group": "1_profile@1"
         },
         {
           "command": "xcsh.manageContextEnv",
-          "when": "view == xcsh.profiles && viewItem == context",
+          "when": "view == xcsh.profiles",
           "group": "1_profile@2"
         },
         {
+          "command": "xcsh.manageScimCredential",
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@3"
+        },
+        {
           "command": "xcsh.validateContext",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@5"
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@4"
         },
         {
           "command": "xcsh.deleteContext",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@6"
-        },
+          "when": "view == xcsh.profiles",
+          "group": "1_profile@5"
+        }
+      ],
+      "view/item/context": [
         {
           "command": "xcsh.refresh",
           "when": "view == xcsh.explorer && viewItem =~ /namespace|category/",
@@ -848,11 +834,6 @@
           "command": "xcsh.showQuotas",
           "when": "view == xcsh.subscription && viewItem == subscriptionQuotas",
           "group": "inline"
-        },
-        {
-          "command": "xcsh.manageScimCredential",
-          "when": "view == xcsh.profiles && viewItem == context",
-          "group": "1_profile@4"
         },
         {
           "command": "xcsh.updateNamespaceDescription",

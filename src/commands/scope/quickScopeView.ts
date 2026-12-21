@@ -94,6 +94,7 @@ export class QuickScopeView implements ScopeView {
     const selected =
       previous?.step === screen.step &&
       previous.prompt === screen.prompt &&
+      !(previous.busy && screen.search?.value.trim()) &&
       items.find(
         (item) =>
           item.action &&

@@ -41,7 +41,6 @@ import { isPointerContext } from './contextResolver';
 import {
   activeContextLocator,
   type ContextManagerInterface,
-  computeTokenHealth,
   isValidContextName,
   type XCSHContext,
 } from './contextTypes';
@@ -1125,10 +1124,6 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     } catch {
       return false;
     }
-  }
-
-  getTokenHealth(context: XCSHContext) {
-    return computeTokenHealth(context.metadata?.expiresAt);
   }
 
   clearAllCachesPublic(): void {
