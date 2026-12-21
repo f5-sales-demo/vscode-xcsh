@@ -94,7 +94,22 @@ function selectorHtml(nonce: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style nonce="${nonce}">
   body { margin: 0; padding: .35rem .65rem; }
+  .field { position: relative; }
+  .field::after {
+    content: '';
+    position: absolute;
+    top: 9px;
+    right: .55rem;
+    width: 5px;
+    height: 5px;
+    border: solid var(--vscode-dropdown-foreground);
+    border-width: 0 1px 1px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
   select {
+    appearance: none;
+    display: block;
     box-sizing: border-box;
     width: 100%;
     min-height: 26px;
@@ -103,6 +118,8 @@ function selectorHtml(nonce: string): string {
     background: var(--vscode-dropdown-background);
     border: 1px solid var(--vscode-dropdown-border, transparent);
     border-radius: 3px;
+    padding: 0 1.25rem 0 .35rem;
+    text-overflow: ellipsis;
   }
   select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
   #status { margin: .35rem 0 0; color: var(--vscode-descriptionForeground); }
@@ -110,7 +127,7 @@ function selectorHtml(nonce: string): string {
 </style>
 </head>
 <body>
-  <select id="context" disabled></select>
+  <div class="field"><select id="context" disabled></select></div>
   <p id="status" role="status"></p>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();

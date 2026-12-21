@@ -666,7 +666,7 @@
         {
           "command": "xcsh.migrateLegacyContext",
           "when": "view == xcsh.profiles",
-          "group": "navigation@2"
+          "group": "1_profile@6"
         },
         {
           "command": "xcsh.createNamespace",
