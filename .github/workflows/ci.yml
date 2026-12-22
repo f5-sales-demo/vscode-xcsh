@@ -63,9 +63,9 @@ jobs:
         run: bash tests/test-spec-delivery-contract.sh
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -355,9 +355,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -428,9 +428,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup current Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -506,9 +506,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup current Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -563,9 +563,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -609,9 +609,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
@@ -718,9 +718,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: '26.15.1' # fleet-node-version
           cache: npm
 
       - name: Install dependencies
