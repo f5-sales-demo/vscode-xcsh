@@ -5,8 +5,8 @@ import type { ContextManagerInterface } from '../config/contextTypes';
 import { getLogger } from '../utils/logger';
 import {
   contextLaunchEnvironment,
-  offerContextHandoffUpgrade,
-  supportsContextHandoff,
+  offerLoginHandoffUpgrade,
+  supportsLoginHandoff,
   verifiedLaunchHandoff,
 } from './contextHandoff';
 import { findXcshBinary } from './processManager';
@@ -42,8 +42,8 @@ export function registerTerminalIntegration(
       void showXcshNotFoundPrompt();
       return undefined;
     }
-    if (!(await supportsContextHandoff(binary))) {
-      void offerContextHandoffUpgrade();
+    if (!(await supportsLoginHandoff(binary))) {
+      void offerLoginHandoffUpgrade();
       return undefined;
     }
     const launch = await verifiedLaunchHandoff(manager);

@@ -43,14 +43,14 @@ suite('Extension Test Suite', () => {
     // Check for core commands
     const expectedCommands = [
       'xcsh.refresh',
-      'xcsh.addContext',
-      'xcsh.openContextPicker',
+      'xcsh.addLoginProfile',
+      'xcsh.openLoginPicker',
       'xcsh.switchTenant',
       'xcsh.importProfiles',
       'xcsh.exportProfiles',
-      'xcsh.editContext',
-      'xcsh.deleteContext',
-      'xcsh.setActiveContext',
+      'xcsh.editLoginProfile',
+      'xcsh.deleteLoginProfile',
+      'xcsh.setActiveLoginProfile',
       'xcsh.create',
       'xcsh.get',
       'xcsh.edit',
@@ -99,7 +99,7 @@ suite('Context Management Test Suite', () => {
     // We can't fully test add context without mocking the input boxes
     // but we can verify the command exists and doesn't throw synchronously
     const commands = await vscode.commands.getCommands(true);
-    assert.ok(commands.includes('xcsh.addContext'), 'addContext command should exist');
+    assert.ok(commands.includes('xcsh.addLoginProfile'), 'addContext command should exist');
   });
 
   test('Refresh command should execute without error', async () => {

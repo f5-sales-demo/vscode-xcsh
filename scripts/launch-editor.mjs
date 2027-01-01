@@ -68,7 +68,7 @@ const env = { ...process.env, XDG_CONFIG_HOME: path.join(state, 'xdg') };
 for (const key of [
   'XCSH_API_URL',
   'XCSH_API_TOKEN',
-  'XCSH_CONTEXT_NAME',
+  'XCSH_LOGIN_PROFILE',
   'XCSH_NAMESPACE',
   'XCSH_USERNAME',
   'XCSH_CONSOLE_PASSWORD',

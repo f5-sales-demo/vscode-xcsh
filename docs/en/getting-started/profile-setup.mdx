@@ -5,8 +5,8 @@ description: Save, verify, and restore F5 Distributed Cloud connections in VS Co
 
 Open the **Contexts** view and choose **Create Profile**. Enter the operating
 tenant’s HTTPS URL and API token. xcsh verifies the connection and saves it
-under a UUID in `~/.config/xcsh/contexts/`, or
-`$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
+under a UUID in `~/.config/xcsh/login-profiles/`, or
+`$XDG_CONFIG_HOME/xcsh/login-profiles/`. The editor and xcsh CLI use the same
 profiles. Keep the profile files private.
 
 Choose a saved connection from the **Contexts** dropdown. xcsh checks for
@@ -52,10 +52,10 @@ from **Resources**.
 
 Open the **Contexts** view’s More Actions menu to manage saved connections.
 
-- **Edit Context** changes the operating URL or rotates the API token. A
+- **Edit F5 Login Profile** changes the operating URL or rotates the API token. A
   changed URL requires a new token.
-- **Validate Context** checks the API token against the saved endpoint.
-- **Manage Context Env** sets profile environment values, including optional
+- **Validate F5 Login Profile** checks the API token against the saved endpoint.
+- **Manage F5 Login Profile Environment** sets profile environment values, including optional
   web-console credentials.
 - **Manage SCIM Credential** sets, validates, or removes the separate SCIM
   Bearer token on a saved profile. Validation reports the result of a one-item

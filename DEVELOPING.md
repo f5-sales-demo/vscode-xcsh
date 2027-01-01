@@ -58,8 +58,8 @@ before interaction. Do not operate a pre-existing user window as a task window.
 
 ## Context activation acceptance
 
-The discovery decision follows the xcsh `/context` and `/tenant` workflow.
-[xcsh context and namespace flow](https://github.com/f5-sales-demo/xcsh/blob/aaa85387a0ed0bb1338c8ec54e4db652c3defa46/docs/en/f5-distributed-cloud/contexts-namespaces.mdx)
+The discovery decision follows the xcsh `/login` and `/tenant` workflow.
+[xcsh context and namespace flow](https://github.com/f5-sales-demo/xcsh/blob/aaa85387a0ed0bb1338c8ec54e4db652c3defa46/docs/en/f5-distributed-cloud/login-profiles-namespaces.mdx)
 
 | Entry point                              | Behavior before discovery parity                                                                                        | Expected behavior and acceptance check                                                                                                                                                                       |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { contextSelector, deriveTenantFromUrl } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { contextSelector, deriveTenantFromUrl } from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import type { ScopeTenant, VerifiedScopeHistoryEntry } from '../config/contextManager';
 import type { XCSHContext } from '../config/contextTypes';

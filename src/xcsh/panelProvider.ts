@@ -234,6 +234,8 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
           const slashCommand = this.parseSlashCommand(text);
           if (slashCommand) {
             void this.handleSlashCommand(slashCommand);
+          } else if (/^\/context(?:\s|$)/i.test(text.trim())) {
+            void vscode.window.showWarningMessage(vscode.l10n.t('Unknown slash command.'));
           } else {
             if (!this.rpcBridge.prompt(text, { locale: vscode.env.language })) {
               void vscode.window.showWarningMessage(vscode.l10n.t('The xcsh chat worker is unavailable.'));
@@ -318,23 +320,20 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
 
   /**
    * Match the local commands advertised by the webview composer. Arguments are
-   * accepted so prompts such as `/context list` retain the same local semantics
+   * accepted so prompts such as `/login list` retain the same local semantics
    * instead of being sent to the model as an open-ended agent request.
    */
-  private parseSlashCommand(text: string): { command: 'status' | 'context' | 'resources'; args: string } | null {
-    const match = /^\/(status|context|resources)(?:\s+(.*))?$/i.exec(text.trim());
+  private parseSlashCommand(text: string): { command: 'status' | 'login' | 'resources'; args: string } | null {
+    const match = /^\/(status|login|resources)(?:\s+(.*))?$/i.exec(text.trim());
     const command = match?.[1]?.toLowerCase();
-    if (command === 'status' || command === 'context' || command === 'resources') {
+    if (command === 'status' || command === 'login' || command === 'resources') {
       return { command, args: match?.[2]?.trim() ?? '' };
     }
     return null;
   }
 
   /** Resolve a sidebar slash command locally and always settle its UI turn. */
-  private async handleSlashCommand(input: {
-    command: 'status' | 'context' | 'resources';
-    args: string;
-  }): Promise<void> {
+  private async handleSlashCommand(input: { command: 'status' | 'login' | 'resources'; args: string }): Promise<void> {
     let response: string;
     const { command, args } = input;
 
@@ -347,10 +346,10 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
     } else {
       try {
         const activeContext = await this.contextManager.getActiveContext();
-        if (command === 'context') {
+        if (command === 'login') {
           const [subcommand, ...selectorParts] = args.split(/\s+/);
           if (!args) {
-            await vscode.commands.executeCommand('xcsh.openContextPicker');
+            await vscode.commands.executeCommand('xcsh.openLoginPicker');
             response = vscode.l10n.t('Opened the native profile picker.');
           } else if (subcommand?.toLowerCase() === 'list') {
             response = formatContextList(await this.contextManager.getContexts(), activeContext);
@@ -360,16 +359,16 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
               selector ? findContextProfile(await this.contextManager.getContexts(), selector) : activeContext,
             );
           } else {
-            await vscode.commands.executeCommand('xcsh.openContextPicker');
+            await vscode.commands.executeCommand('xcsh.openLoginPicker');
             response = vscode.l10n.t('Profile changes use the native profile picker.');
           }
         } else if (!activeContext) {
           response = vscode.l10n.t(
-            'No active xcsh context. Use the **xcsh: Create Profile** command to configure one.',
+            'No active F5 login profile. Use the **xcsh: Create Profile** command to configure one.',
           );
         } else {
           response = [
-            `**${vscode.l10n.t('Resources')}:** ${vscode.l10n.t('Active context configured')}`,
+            `**${vscode.l10n.t('Resources')}:** ${vscode.l10n.t('F5 login profile active')}`,
             '',
             vscode.l10n.t(
               'Browse resources in the **xcsh** sidebar (Explorer tree view) for full resource listing, viewing, and editing.',

@@ -13,7 +13,7 @@ This guide provides systematic diagnostic workflows for resolving common operati
 
 If API requests fail with 401 or 403 status codes:
 
-1. In the **Profiles** view, right-click your profile and select **Validate Context**.
+1. In the **Profiles** view, right-click your profile and select **Validate F5 Login Profile**.
 2. If validation reports an authentication failure:
    - **API Token**: Verify that your token has not expired in the F5 XC Console. Re-generate the token under **Personal Management** > **Credentials** and update the profile.
    - **PKCS#12 Certificate**: Confirm that the `.p12` certificate bundle path is accessible on your local disk and that the passphrase decrypts the private key correctly.

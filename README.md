@@ -1,3 +1,5 @@
+# VS Code Extension
+
 🌐 English | [日本語](https://f5-sales-demo.github.io/vscode-xcsh/ja/) |
 [한국어](https://f5-sales-demo.github.io/vscode-xcsh/ko/) |
 [简体中文](https://f5-sales-demo.github.io/vscode-xcsh/zh-cn/) |
@@ -10,8 +12,6 @@
 [العربية](https://f5-sales-demo.github.io/vscode-xcsh/ar/) |
 [हिन्दी](https://f5-sales-demo.github.io/vscode-xcsh/hi/) |
 [ไทย](https://f5-sales-demo.github.io/vscode-xcsh/th/)
-
-# VS Code Extension
 
 VS Code extension for managing F5 Distributed Cloud resources with IntelliSense
 and xcsh chat
@@ -34,7 +34,7 @@ and xcsh chat
 2. Install xcsh: `brew install f5-sales-demo/tap/xcsh`
 3. Open the Command Palette (`Cmd+Shift+P`) and run **xcsh: Platform Readiness**
    to check your setup
-4. Add an F5 XC context via **xcsh: Add Context**
+4. Create an F5 login profile with **xcsh: Create F5 Login Profile**
 
 ## Supported Integrations
 

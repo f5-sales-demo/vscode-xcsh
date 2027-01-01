@@ -5,7 +5,7 @@ import {
   normalizeXcshCredentialInput,
   savedContextOrigin,
   XCSH_API_TOKEN,
-} from '@f5-sales-demo/xcsh-f5-core/contexts';
+} from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 
 export interface ProfileDraft {

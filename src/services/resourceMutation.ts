@@ -2,7 +2,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { ContextError, isNamespaceName } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { ContextError, isNamespaceName } from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import type { XCSHClient } from '../api/client';
 import type { ResourceTypeInfo } from '../api/resourceTypes';

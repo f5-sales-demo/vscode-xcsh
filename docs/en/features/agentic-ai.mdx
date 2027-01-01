@@ -17,7 +17,7 @@ The extension manages a dedicated `xcsh` agent subprocess communicating via a bi
 |                                                                         |
 |  +---------------------------+       +-------------------------------+  |
 |  |   @xcsh Chat Participant  |       |     Language Model Tools      |  |
-|  |   (/status, /context)     |       | (readFile, getDiagnostics...) |  |
+|  |   (/status, /login)     |       | (readFile, getDiagnostics...) |  |
 |  +-------------+-------------+       +---------------+---------------+  |
 |                |                                     |                  |
 |                +------------------+------------------+                  |
@@ -47,11 +47,11 @@ You can invoke the assistant directly inside the Visual Studio Code Chat view (`
 
 The chat participant provides specialized slash commands for rapid queries:
 
-| Command | Description | Example Prompt |
-| :--- | :--- | :--- |
-| `/status` | Evaluates platform status and active connection health. | `@xcsh /status` |
-| `/context` | Summarizes active profile, target tenant, namespace, and credentials. | `@xcsh /context` |
-| `/resources` | Queries and lists deployed resources in the active namespace. | `@xcsh /resources list load balancers` |
+| Command      | Description                                                           | Example Prompt                         |
+| :----------- | :-------------------------------------------------------------------- | :------------------------------------- |
+| `/status`    | Evaluates platform status and active connection health.               | `@xcsh /status`                        |
+| `/login`     | Summarizes active profile, target tenant, namespace, and credentials. | `@xcsh /login`                         |
+| `/resources` | Queries and lists deployed resources in the active namespace.         | `@xcsh /resources list load balancers` |
 
 ### Semantic Domain Disambiguation
 

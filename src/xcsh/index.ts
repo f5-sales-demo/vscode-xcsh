@@ -6,8 +6,8 @@ import { getLogger } from '../utils/logger';
 import { registerChatParticipant } from './chatParticipant';
 import {
   contextLaunchEnvironment,
-  offerContextHandoffUpgrade,
-  supportsContextHandoff,
+  offerLoginHandoffUpgrade,
+  supportsLoginHandoff,
   verifiedLaunchHandoff,
 } from './contextHandoff';
 import { HerdrBinding } from './herdrBinding';
@@ -107,10 +107,10 @@ export async function activateXcsh(
   let warned = false;
   let runningScope: string | undefined;
   processManager.setLaunchEnvironment(async (binary) => {
-    if (!(await supportsContextHandoff(binary))) {
+    if (!(await supportsLoginHandoff(binary))) {
       if (!warned) {
         warned = true;
-        void offerContextHandoffUpgrade();
+        void offerLoginHandoffUpgrade();
       }
       return undefined;
     }

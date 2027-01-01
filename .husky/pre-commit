@@ -5,7 +5,7 @@
 # - Runs lint-staged for TypeScript/JavaScript linting and formatting
 
 # Block .xcsh/contexts/ files from being committed — they may contain credentials.
-BLOCKED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.xcsh/contexts/' || true)
+BLOCKED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.xcsh/(contexts|login-profiles)/' || true)
 if [ -n "$BLOCKED_FILES" ]; then
   echo "ERROR: Refusing to commit xcsh context files (they may contain API tokens)." >&2
   echo "" >&2

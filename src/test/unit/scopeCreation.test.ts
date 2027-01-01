@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { DuplicateContextError, verifyDraftCredentials } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { DuplicateContextError, verifyDraftCredentials } from '@f5-sales-demo/xcsh-f5-core/login';
 import { promptScopeToken, QuickScopeView } from '../../commands/scope/quickScopeView';
 import { ScopeController } from '../../commands/scope/scopeController';
 import type { ContextManager } from '../../config/contextManager';
 
-jest.mock('@f5-sales-demo/xcsh-f5-core/contexts', () => ({
-  ...jest.requireActual('@f5-sales-demo/xcsh-f5-core/contexts'),
+jest.mock('@f5-sales-demo/xcsh-f5-core/login', () => ({
+  ...jest.requireActual('@f5-sales-demo/xcsh-f5-core/login'),
   verifyDraftCredentials: jest.fn(),
 }));
 jest.mock('../../commands/scope/quickScopeView', () => ({
