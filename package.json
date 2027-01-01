@@ -225,8 +225,8 @@
       "xcsh-explorer": [
         {
           "id": "xcsh.profiles",
-          "name": "%view.profiles.name%",
-          "contextualTitle": "%view.profiles.contextualTitle%",
+          "name": "%view.loginProfiles.name%",
+          "contextualTitle": "%view.loginProfiles.contextualTitle%",
           "type": "webview"
         },
         {
@@ -240,7 +240,7 @@
     "commands": [
       {
         "command": "xcsh.addLoginProfile",
-        "title": "%command.addContext.title%",
+        "title": "%command.addLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(add)"
       },
@@ -287,31 +287,31 @@
       },
       {
         "command": "xcsh.editLoginProfile",
-        "title": "%command.editContext.title%",
+        "title": "%command.editLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(edit)"
       },
       {
         "command": "xcsh.manageLoginProfileEnv",
-        "title": "%command.manageContextEnv.title%",
+        "title": "%command.manageLoginProfileEnv.title%",
         "category": "xcsh",
         "icon": "$(symbol-variable)"
       },
       {
         "command": "xcsh.validateLoginProfile",
-        "title": "%command.validateContext.title%",
+        "title": "%command.validateLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(verified)"
       },
       {
         "command": "xcsh.deleteLoginProfile",
-        "title": "%command.deleteContext.title%",
+        "title": "%command.deleteLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(trash)"
       },
       {
         "command": "xcsh.setActiveLoginProfile",
-        "title": "%command.setActiveContext.title%",
+        "title": "%command.applyLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(check)"
       },
@@ -1061,7 +1061,7 @@
           },
           {
             "name": "login",
-            "description": "%chat.xcsh.command.context%"
+            "description": "%chat.xcsh.command.login%"
           },
           {
             "name": "resources",
