@@ -21,9 +21,9 @@ If API requests fail with 401 or 403 status codes:
 
 ### Symptom: Explorer Panel Empty Despite Configured Profile
 
-If **Resources** is empty and **Subscription** and **Quotas** are missing from **Contexts**:
+If **Resources** is empty and **Subscription** and **Quotas** are missing from **F5 Login Profiles**:
 
-1. In **Contexts**, check which connection the dropdown shows as active.
+1. In **F5 Login Profiles**, check which connection the dropdown shows as active.
 2. Select a connection from the dropdown and wait for verification.
 3. If using environment variables, verify that `VOLT_API_URL` and `VES_API_TOKEN` (or `VES_P12_BUNDLE` and `VES_P12_PASSWORD`) are exported in your terminal environment.
 
@@ -78,6 +78,6 @@ If the API rejects a manifest with an exclusivity error, use the **Conflict Diag
 
 If requests to your tenant or deployed load balancers experience elevated latency:
 
-1. Select a context and open **Platform Health** in **Contexts**.
+1. Select a profile and open **Platform Health** in **F5 Login Profiles**.
 2. Check the **Points of Presence (PoPs)** section to identify whether regional Edge data centers serving your tenant are experiencing degraded connectivity or active maintenance windows.
 3. Open **View Details** for the affected incident or maintenance window.
