@@ -55,14 +55,16 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
         activeId,
         revision: current,
         hasReports: Boolean(reportContext),
-        reportLabel: vscode.l10n.t('Reports for the selected context'),
+        reportLabel: vscode.l10n.t('Reports for the selected F5 login profile'),
         plan: vscode.l10n.t('Subscription'),
         health: vscode.l10n.t('Platform Health'),
         quotas: vscode.l10n.t('Quotas'),
         pending,
-        label: vscode.l10n.t('Workspace context'),
-        placeholder: options.length ? vscode.l10n.t('Select a context') : vscode.l10n.t('No saved connections'),
-        status: pending ? vscode.l10n.t('Checking the selected context…') : '',
+        label: vscode.l10n.t('Workspace F5 login profile'),
+        placeholder: options.length
+          ? vscode.l10n.t('Select an F5 login profile')
+          : vscode.l10n.t('No saved F5 login profiles'),
+        status: pending ? vscode.l10n.t('Checking the selected F5 login profile…') : '',
       });
     };
     const messages = webview.onDidReceiveMessage((message: unknown) => {
@@ -86,7 +88,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
             pending = false;
             await refresh();
           }
-        }, 'Set active context');
+        }, 'Set active F5 login profile');
       } else if (!pending && reportContext && renderedRevision === revision) {
         if (type === 'plan') {
           void this.reports.showPlan(reportContext);

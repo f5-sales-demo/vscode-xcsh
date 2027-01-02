@@ -72,7 +72,7 @@ export class ScopeController {
     private readonly surface: 'quickInput' | 'editor',
     private readonly reviewMode: ScopeReview,
   ) {
-    this.title = mode === 'create' ? vscode.l10n.t('Create Profile') : vscode.l10n.t('Apply Context');
+    this.title = mode === 'create' ? vscode.l10n.t('Create F5 Login Profile') : vscode.l10n.t('Apply F5 Login Profile');
     let complete = () => {};
     this.closed = new Promise<void>((resolve) => {
       complete = resolve;
@@ -308,7 +308,7 @@ export class ScopeController {
   }
 
   private startApplyFlow(): void {
-    this.title = vscode.l10n.t('Apply Context');
+    this.title = vscode.l10n.t('Apply F5 Login Profile');
   }
 
   private creationError(error: unknown): void {
@@ -324,7 +324,7 @@ export class ScopeController {
             this.token = '';
             this.startApplyFlow();
             this.openProfile(profileId, () => {
-              this.title = vscode.l10n.t('Create Profile');
+              this.title = vscode.l10n.t('Create F5 Login Profile');
               this.enterToken();
             });
           },

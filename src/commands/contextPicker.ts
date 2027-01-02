@@ -220,8 +220,8 @@ function pickWithButtons(entries: PickerEntry[], active?: PickerEntry): Promise<
       picker.dispose();
       resolve(result);
     };
-    picker.title = vscode.l10n.t('Apply Context');
-    picker.placeholder = vscode.l10n.t('Search tenant, namespace, or saved connection');
+    picker.title = vscode.l10n.t('Apply F5 Login Profile');
+    picker.placeholder = vscode.l10n.t('Search tenant, namespace, or F5 login profile');
     picker.matchOnDescription = true;
     picker.matchOnDetail = true;
     picker.items = entries;

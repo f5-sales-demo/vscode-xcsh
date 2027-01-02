@@ -63,6 +63,7 @@ test('the released picker searches hidden identities and opens a saved connectio
     openScope.mockRestore();
   }
 
+  expect(picker.title).toBe('Apply F5 Login Profile');
   expect(picker.matchOnDescription).toBe(true);
   expect(picker.matchOnDetail).toBe(true);
   expect(picker.placeholder).toContain('tenant');

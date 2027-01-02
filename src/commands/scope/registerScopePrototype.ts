@@ -45,10 +45,10 @@ export function registerScopePrototype(context: vscode.ExtensionContext, manager
       }
     }),
     vscode.commands.registerCommand('xcsh.createProfilePrototype', () =>
-      withErrorHandling(() => run('create'), 'Create Profile'),
+      withErrorHandling(() => run('create'), 'Create F5 Login Profile'),
     ),
     vscode.commands.registerCommand('xcsh.applyLoginPrototype', () =>
-      withErrorHandling(() => run('apply'), 'Apply Context'),
+      withErrorHandling(() => run('apply'), 'Apply F5 Login Profile'),
     ),
   );
 }
