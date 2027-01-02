@@ -84,7 +84,7 @@ export class HealthcheckFormProvider {
   async show(namespace?: string): Promise<void> {
     const scope = await this.contextManager.getActiveContext();
     if (!scope) {
-      showError(vscode.l10n.t('No active context. Configure a context first.'));
+      showError(vscode.l10n.t('Apply an F5 login profile first.'));
       return;
     }
     if (this.panel && this.panelScope === scope && this.initialNamespace === (namespace || scope.defaultNamespace)) {

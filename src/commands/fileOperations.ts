@@ -86,7 +86,7 @@ function detectFormat(uri: vscode.Uri): 'json' | 'yaml' {
 async function getActiveContextName(contextManager: ContextManager): Promise<string | undefined> {
   const activeContext = await contextManager.getActiveContext();
   if (!activeContext) {
-    showWarning(vscode.l10n.t('No active context. Configure and activate a context first.'));
+    showWarning(vscode.l10n.t('No active F5 login profile. Apply a saved profile to continue.'));
     return undefined;
   }
   return activeContext.name;

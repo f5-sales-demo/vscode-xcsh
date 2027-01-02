@@ -167,7 +167,7 @@
             "editor"
           ],
           "default": "released",
-          "description": "Choose an optional Apply Context picker surface. The sidebar context selector is available on all surfaces."
+          "description": "Choose the surface for applying an F5 login profile. The sidebar profile selector is available on all surfaces."
         },
         "xcsh.contextPrototype.review": {
           "type": "string",
@@ -252,13 +252,13 @@
       },
       {
         "command": "xcsh.applyLoginPrototype",
-        "title": "Apply Context",
+        "title": "%command.openLoginPicker.title%",
         "category": "xcsh",
         "icon": "$(target)"
       },
       {
         "command": "xcsh.openLoginPicker",
-        "title": "Apply Context",
+        "title": "%command.openLoginPicker.title%",
         "category": "xcsh",
         "icon": "$(target)"
       },

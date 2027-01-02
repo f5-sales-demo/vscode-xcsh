@@ -364,7 +364,7 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
           }
         } else if (!activeContext) {
           response = vscode.l10n.t(
-            'No active F5 login profile. Use the **xcsh: Create Profile** command to configure one.',
+            'No active F5 login profile. Use the **xcsh: Create F5 Login Profile** command to configure one.',
           );
         } else {
           response = [
@@ -376,7 +376,7 @@ export class XcshPanelProvider implements vscode.WebviewViewProvider {
           ].join('\n\n');
         }
       } catch {
-        response = vscode.l10n.t('Unable to fetch context. Is xcsh running?');
+        response = vscode.l10n.t('Unable to read the F5 login profile.');
       }
     }
 

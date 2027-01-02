@@ -222,7 +222,7 @@ describe('registerFileOperationCommands', () => {
       const handler = getRegisteredCommand('xcsh.fileApply');
       await handler(undefined);
 
-      expect(showWarning).toHaveBeenCalledWith(expect.stringContaining('No active context'));
+      expect(showWarning).toHaveBeenCalledWith(expect.stringContaining('No active F5 login profile'));
     });
 
     it('applies manifest and shows success on create', async () => {

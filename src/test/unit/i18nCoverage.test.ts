@@ -62,6 +62,19 @@ describe('i18n locale coverage', () => {
     expect(missing).toEqual([]);
   });
 
+  test('both F5 login palette commands display the current localized title', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(nlsDir, 'package.json'), 'utf-8')) as {
+      contributes: { commands: Array<{ command: string; title: string }> };
+    };
+    const englishContents = fs.readFileSync(path.join(nlsDir, 'package.nls.json'), 'utf-8');
+    const english = JSON.parse(englishContents) as Record<string, string>;
+    for (const id of ['xcsh.applyLoginPrototype', 'xcsh.openLoginPicker']) {
+      const command = manifest.contributes.commands.find((entry) => entry.command === id);
+      expect(command?.title).toBe('%command.openLoginPicker.title%');
+    }
+    expect(english['command.openLoginPicker.title']).toBe('Apply F5 Login Profile');
+  });
+
   test('English package strings cover the extension manifest', () => {
     const english = JSON.parse(fs.readFileSync(path.join(nlsDir, 'package.nls.json'), 'utf-8'));
     const manifest = fs.readFileSync(path.join(nlsDir, 'package.json'), 'utf-8');

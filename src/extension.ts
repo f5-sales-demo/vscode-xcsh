@@ -151,7 +151,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const reportScope = async (contextName?: string) => {
     const active = await contextManager.getActiveContext();
     if (!active) {
-      void vscode.window.showWarningMessage(vscode.l10n.t('No active context selected'));
+      void vscode.window.showWarningMessage(vscode.l10n.t('No active F5 login profile selected'));
     } else if (!contextName || contextName === active.name || contextName === activeContextLocator(active)) {
       return active;
     } else {

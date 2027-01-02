@@ -265,7 +265,7 @@ describe('XcshPanelProvider', () => {
         type: 'from-extension',
         message: expect.objectContaining({
           type: 'message_update',
-          text: expect.stringContaining('Unable to fetch context'),
+          text: expect.stringContaining('Unable to read the F5 login profile'),
         }),
       });
       expect(postMessageMock).toHaveBeenLastCalledWith({
