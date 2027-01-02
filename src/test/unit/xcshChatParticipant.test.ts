@@ -116,7 +116,7 @@ describe('formatContextResponse', () => {
       defaultNamespace: 'app-ns',
     };
     const result = formatContextResponse(ctx);
-    expect(result).toContain('Active Context:** Configured');
+    expect(result).toContain('Active F5 login profile:** Configured');
     expect(result).toContain('API credentials:** Configured');
     expect(result).toContain('Namespace name:** Configured');
     expect(result).not.toContain(ctx.name);
@@ -190,7 +190,7 @@ describe('buildFollowups', () => {
   it('returns status followups with cross-command prompts', () => {
     const followups = buildFollowups('status');
     expect(followups.length).toBe(2);
-    expect(followups[0]?.label).toBe('View Context');
+    expect(followups[0]?.label).toBe('View F5 Login Profile');
     expect(followups[1]?.label).toBe('List Resources');
   });
 

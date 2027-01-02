@@ -314,7 +314,7 @@ export function registerCrudCommands(
         // Get active profile
         const activeContext = await contextManager.getActiveContext();
         if (!activeContext) {
-          showWarning(vscode.l10n.t('No active context. Configure a context first.'));
+          showWarning(vscode.l10n.t('Apply an F5 login profile first.'));
           return;
         }
 
@@ -660,7 +660,7 @@ export function registerCrudCommands(
 
           const activeContext = await contextManager.getActiveContext();
           if (!activeContext) {
-            showWarning(vscode.l10n.t('No active context'));
+            showWarning(vscode.l10n.t('No active F5 login profile'));
             return;
           }
 

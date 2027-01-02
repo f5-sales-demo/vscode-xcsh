@@ -41,7 +41,7 @@ You can invoke the assistant directly inside the Visual Studio Code Chat view (`
 
 1. Open the Chat view in Visual Studio Code.
 2. Enter `@xcsh` followed by your request or prompt.
-3. The `@xcsh` participant resolves active context, queries the schema engine, and responds with actionable configurations or diagnostic summaries.
+3. The `@xcsh` participant resolves the active F5 login profile and effective scope, queries the schema engine, and responds with actionable configurations or diagnostic summaries.
 
 ### Slash Commands
 
@@ -91,5 +91,5 @@ When viewing a resource in the **Explorer** or **Describe** views, select **Add 
 
 ## Unified Authentication & Rendering
 
-- **Unified Context Authentication**: The extension shares credentials, context tokens, and certificate stores seamlessly between the embedded terminal CLI and the VS Code extension runtime.
+- **Shared F5 login profiles** give the editor and CLI access to the same saved connections. The integrated terminal receives the verified profile, tenant, and namespace through the login handoff.
 - **LaTeX Math Rendering**: Mathematical formulations, rate limit equations, and telemetry curves render natively across all xcsh chat responses, tool previews, and webview panels using KaTeX/LaTeX formatting.

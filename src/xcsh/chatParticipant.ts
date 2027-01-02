@@ -68,7 +68,7 @@ export function formatContextResponse(ctx: XCSHContext | null): string {
     );
   }
   const lines = [
-    `**${vscode.l10n.t('Active Context')}:** ${vscode.l10n.t('Configured')}`,
+    `**${vscode.l10n.t('Active F5 login profile')}:** ${vscode.l10n.t('Configured')}`,
     `**${vscode.l10n.t('API credentials')}:** ${vscode.l10n.t('Configured')}`,
     `**${vscode.l10n.t('Namespace name')}:** ${vscode.l10n.t('Configured')}`,
   ];
@@ -126,7 +126,7 @@ export function buildFollowups(command: string | undefined): ChatFollowup[] {
       return [
         {
           prompt: vscode.l10n.t('Show active F5 login profile details'),
-          label: vscode.l10n.t('View Context'),
+          label: vscode.l10n.t('View F5 Login Profile'),
         },
         {
           prompt: vscode.l10n.t('List resources in current namespace'),
@@ -228,7 +228,7 @@ export function registerChatParticipant(
           stream.markdown(vscode.l10n.t('Profile changes use the native profile picker.'));
         }
       } catch {
-        stream.markdown(vscode.l10n.t('Unable to fetch context. Is xcsh running?'));
+        stream.markdown(vscode.l10n.t('Unable to read the F5 login profile.'));
       }
       return { metadata: { command: 'login' } };
     }
@@ -254,7 +254,7 @@ export function registerChatParticipant(
         );
       }
     } catch {
-      stream.markdown('Unable to fetch context. Is xcsh running?');
+      stream.markdown(vscode.l10n.t('Unable to read the F5 login profile.'));
     }
     return { metadata: { command: 'resources' } };
   };

@@ -31,6 +31,7 @@
   "command.selectActiveNamespace.title": "xcsh: Select Active Namespace",
   "command.validateLoginProfile.title": "xcsh: Validate F5 Login Profile",
   "command.deleteLoginProfile.title": "xcsh: Delete F5 Login Profile",
+  "command.openLoginPicker.title": "Apply F5 Login Profile",
   "command.applyLoginProfile.title": "xcsh: Apply F5 Login Profile",
   "command.clearAuthCache.title": "xcsh: Clear Authentication Cache",
   "command.refresh.title": "xcsh: Refresh",
