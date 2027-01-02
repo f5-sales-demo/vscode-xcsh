@@ -28,7 +28,7 @@ async function selectContextName(
   }
   const contexts = await contextManager.getContexts();
   if (contexts.length === 0) {
-    showWarning(vscode.l10n.t('No contexts configured'));
+    showWarning(vscode.l10n.t('No F5 login profiles configured'));
     return undefined;
   }
   const selected = await vscode.window.showQuickPick(
@@ -96,7 +96,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         const contextName = await selectContextName(
           contextManager,
           node,
-          vscode.l10n.t('Select context to manage env vars'),
+          vscode.l10n.t('Select an F5 login profile to manage environment variables'),
         );
         if (!contextName) {
           return;
@@ -106,7 +106,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         try {
           reviewed = contextManager.reviewContext(contextName);
         } catch {
-          showWarning(vscode.l10n.t('Context "{0}" not found', contextName));
+          showWarning(vscode.l10n.t('F5 login profile "{0}" not found', contextName));
           return;
         }
         const ctx = reviewed.context;
@@ -142,7 +142,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
                 return vscode.l10n.t('Use letters, digits and underscore; must not start with a digit');
               }
               if (isReservedEnvKey(v)) {
-                return vscode.l10n.t('"{0}" is reserved and cannot be set on a context', v);
+                return vscode.l10n.t('"{0}" is reserved and cannot be set on an F5 login profile', v);
               }
               return null;
             },
@@ -173,7 +173,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             return;
           }
           await contextManager.setContextEnv(contextName, key, value, reviewed.raw);
-          showInfo(vscode.l10n.t('Set {0} on context "{1}"', key, contextName));
+          showInfo(vscode.l10n.t('Set {0} on F5 login profile "{1}"', key, contextName));
         } else {
           const key = await vscode.window.showQuickPick(envKeys, {
             placeHolder: vscode.l10n.t('Select a variable to remove'),
@@ -193,9 +193,9 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             return;
           }
           await contextManager.unsetContextEnv(contextName, key, reviewed.raw);
-          showInfo(vscode.l10n.t('Removed {0} from context "{1}"', key, contextName));
+          showInfo(vscode.l10n.t('Removed {0} from F5 login profile "{1}"', key, contextName));
         }
-      }, 'Manage context env vars');
+      }, 'Manage F5 login profile environment variables');
     }),
   );
 
@@ -203,7 +203,11 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
   context.subscriptions.push(
     vscode.commands.registerCommand('xcsh.validateLoginProfile', async (node?: ContextEditTarget) => {
       await withErrorHandling(async () => {
-        const contextName = await selectContextName(contextManager, node, vscode.l10n.t('Select context to validate'));
+        const contextName = await selectContextName(
+          contextManager,
+          node,
+          vscode.l10n.t('Select an F5 login profile to validate'),
+        );
         if (!contextName) {
           return;
         }
@@ -217,11 +221,13 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         );
 
         if (valid) {
-          showInfo(vscode.l10n.t('Context "{0}" is valid — the API token authenticated', contextName));
+          showInfo(vscode.l10n.t('F5 login profile "{0}" is valid — the API token authenticated', contextName));
         } else {
-          showWarning(vscode.l10n.t('Context "{0}" failed validation — the API token was rejected', contextName));
+          showWarning(
+            vscode.l10n.t('F5 login profile "{0}" failed validation — the API token was rejected', contextName),
+          );
         }
-      }, 'Validate context');
+      }, 'Validate F5 login profile');
     }),
   );
 
@@ -241,7 +247,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             // Prompt user to select context
             const contexts = await contextManager.getContexts();
             if (contexts.length === 0) {
-              showWarning(vscode.l10n.t('No contexts configured'));
+              showWarning(vscode.l10n.t('No F5 login profiles configured'));
               return;
             }
 
@@ -251,7 +257,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
                 name: c.name,
                 description: c.apiUrl,
               })),
-              { placeHolder: vscode.l10n.t('Select context to delete'), ignoreFocusOut: true },
+              { placeHolder: vscode.l10n.t('Select an F5 login profile to delete'), ignoreFocusOut: true },
             );
 
             if (!selected) {
@@ -267,7 +273,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
             throw new Error(vscode.l10n.t('The saved profile changed. Review deletion again.'));
           }
           const confirm = await vscode.window.showWarningMessage(
-            vscode.l10n.t('Delete context "{0}"? This cannot be undone.', contextName),
+            vscode.l10n.t('Delete F5 login profile "{0}"? This cannot be undone.', contextName),
             { modal: true },
             vscode.l10n.t('Delete'),
           );
@@ -277,8 +283,8 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
           }
 
           await contextManager.deleteContext(contextName, reviewed.raw);
-          showInfo(vscode.l10n.t('Context "{0}" deleted', contextName));
-        }, 'Delete context');
+          showInfo(vscode.l10n.t('F5 login profile "{0}" deleted', contextName));
+        }, 'Delete F5 login profile');
       },
     ),
   );
@@ -301,7 +307,7 @@ export function registerContextCommands(context: vscode.ExtensionContext, contex
         await new ScopeController(contextManager, 'apply', 'quickInput', 'automatic').run(contextName, {
           showProgress: false,
         });
-      }, 'Set active context');
+      }, 'Set active F5 login profile');
     }),
     vscode.commands.registerCommand('xcsh.switchTenant', async () => {
       await withErrorHandling(async () => {

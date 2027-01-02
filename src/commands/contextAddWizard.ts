@@ -18,7 +18,7 @@ export async function collectProfileDraft(initial?: ProfileDraft): Promise<Profi
   const draft: ProfileDraft = { apiUrl: initial?.apiUrl ?? '', apiToken: initial?.apiToken ?? '' };
   while (true) {
     const rawUrl = await vscode.window.showInputBox({
-      title: initial ? vscode.l10n.t('Edit Profile') : vscode.l10n.t('Create Profile'),
+      title: initial ? vscode.l10n.t('Edit F5 Login Profile') : vscode.l10n.t('Create F5 Login Profile'),
       prompt: vscode.l10n.t('Operating tenant HTTPS URL'),
       value: draft.apiUrl,
       ignoreFocusOut: true,
@@ -32,7 +32,7 @@ export async function collectProfileDraft(initial?: ProfileDraft): Promise<Profi
 
     const sameOrigin = initial?.apiUrl === apiUrl;
     const rawToken = await vscode.window.showInputBox({
-      title: initial ? vscode.l10n.t('Edit Profile') : vscode.l10n.t('Create Profile'),
+      title: initial ? vscode.l10n.t('Edit F5 Login Profile') : vscode.l10n.t('Create F5 Login Profile'),
       prompt:
         initial && sameOrigin
           ? vscode.l10n.t('API token. Leave empty to keep the current token.')

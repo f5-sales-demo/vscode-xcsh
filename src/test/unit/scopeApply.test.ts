@@ -133,7 +133,7 @@ test('automatic apply opens Resources for a missing namespace without applying a
 });
 
 test('a saved connection reviews the verified fallback without offering namespace selection', async () => {
-  const { manager, controller, rows, dispose } = scenario();
+  const { manager, controller, rows, show, dispose } = scenario();
   const apply = jest.fn().mockResolvedValue(true);
   manager.prepareExactScope.mockResolvedValueOnce({
     selection: { ...recent.selection, namespace: 'default' },
@@ -144,6 +144,7 @@ test('a saved connection reviews the verified fallback without offering namespac
     await new Promise(setImmediate);
     expect(manager.discoverScopeTenants).toHaveBeenCalledTimes(1);
     expect(manager.prepareExactScope.mock.calls.map((args) => args[2])).toEqual(['gone', 'default']);
+    expect(show.mock.lastCall?.[0].title).toBe('Apply F5 Login Profile');
     expect(rows().map((row) => row.label)).toEqual(['Apply · demo', 'Details']);
     expect(rows()[0]?.detail).toContain('Namespace default');
     expect(apply).not.toHaveBeenCalled();

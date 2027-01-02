@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { DELEGATED_ACCESS_STANDARD_PATH, ProfileStore, SCIM_VALIDATION_PATH } from '@f5-sales-demo/xcsh-f5-core/login';
+import {
+  DELEGATED_ACCESS_STANDARD_PATH,
+  MANAGED_TENANTS_PATH,
+  ProfileStore,
+  SCIM_VALIDATION_PATH,
+} from '@f5-sales-demo/xcsh-f5-core/login';
 import { XCSHClient } from '../../api/client';
 import { ContextManager } from '../../config/contextManager';
 import { activeContextLocator } from '../../config/contextTypes';
@@ -71,6 +76,27 @@ describe('verified editor contexts', () => {
     namespaceRead.mockRestore();
     process.env = originalEnv;
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('opens the operating path when delegation is inactive without requesting managed inventory', async () => {
+    const value = manager();
+    const saved = await store.createContext(profile);
+    const source = { profileId: saved.name, raw: store.reviewTarget({ name: saved.name }).raw };
+    const signal = new AbortController().signal;
+    const generation = await value.beginScopeReview(signal);
+    fetchMock.mockImplementation((input) => {
+      const pathname = new URL(String(input)).pathname;
+      return Promise.resolve(
+        pathname === DELEGATED_ACCESS_STANDARD_PATH
+          ? Response.json({ state: 'AS_NONE' })
+          : new Response(null, { status: 403 }),
+      );
+    });
+    const result = await value.discoverScopeTenants(source, generation, '', undefined, signal);
+    expect(result).toEqual({ kind: 'available', tenants: [] });
+    const paths = fetchMock.mock.calls.map(([input]) => new URL(String(input)).pathname);
+    expect(paths).toContain(DELEGATED_ACCESS_STANDARD_PATH);
+    expect(paths).not.toContain(MANAGED_TENANTS_PATH);
   });
 
   it('shares UUID files with other hosts and restores a verified workspace namespace', async () => {
