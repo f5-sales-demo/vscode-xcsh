@@ -47,7 +47,7 @@ export function registerScopePrototype(context: vscode.ExtensionContext, manager
     vscode.commands.registerCommand('xcsh.createProfilePrototype', () =>
       withErrorHandling(() => run('create'), 'Create Profile'),
     ),
-    vscode.commands.registerCommand('xcsh.applyContextPrototype', () =>
+    vscode.commands.registerCommand('xcsh.applyLoginPrototype', () =>
       withErrorHandling(() => run('apply'), 'Apply Context'),
     ),
   );

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { contextProfileScope, contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { contextProfileScope, contextSelector } from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import type { ContextManagerInterface, XCSHContext } from '../config/contextTypes';
 import { AUTH_ENV_KEYS } from '../config/contextTypes';
@@ -63,7 +63,9 @@ export function formatStatusResponse(integrations: IntegrationsResponse): string
 
 export function formatContextResponse(ctx: XCSHContext | null): string {
   if (!ctx) {
-    return vscode.l10n.t('No active xcsh context. Use the **xcsh: Add Context** command to configure one.');
+    return vscode.l10n.t(
+      'No active F5 login profile. Use the **xcsh: Create F5 Login Profile** command to configure one.',
+    );
   }
   const lines = [
     `**${vscode.l10n.t('Active Context')}:** ${vscode.l10n.t('Configured')}`,
@@ -123,7 +125,7 @@ export function buildFollowups(command: string | undefined): ChatFollowup[] {
     case 'status':
       return [
         {
-          prompt: vscode.l10n.t('Show active context details'),
+          prompt: vscode.l10n.t('Show active F5 login profile details'),
           label: vscode.l10n.t('View Context'),
         },
         {
@@ -131,7 +133,7 @@ export function buildFollowups(command: string | undefined): ChatFollowup[] {
           label: vscode.l10n.t('List Resources'),
         },
       ];
-    case 'context':
+    case 'login':
       return [
         {
           prompt: vscode.l10n.t('List resources in current namespace'),
@@ -185,7 +187,7 @@ export function registerChatParticipant(
   const logger = getLogger();
 
   const FOLLOWUP_PATTERNS: Array<{ pattern: RegExp; command: string }> = [
-    { pattern: /context\s*details/i, command: 'context' },
+    { pattern: /login profile\s*details/i, command: 'login' },
     { pattern: /integration.*(?:health|status)/i, command: 'status' },
     { pattern: /list\s*resources/i, command: 'resources' },
   ];
@@ -205,12 +207,12 @@ export function registerChatParticipant(
       return { metadata: { command: 'status' } };
     }
 
-    if (command === 'context') {
+    if (command === 'login') {
       try {
         const activeCtx = await contextManager.getActiveContext();
         const [subcommand, ...selectorParts] = prompt.trim().split(/\s+/);
         if (!prompt.trim()) {
-          await vscode.commands.executeCommand('xcsh.openContextPicker');
+          await vscode.commands.executeCommand('xcsh.openLoginPicker');
           stream.markdown(vscode.l10n.t('Opened the native profile picker.'));
         } else if (subcommand?.toLowerCase() === 'list') {
           stream.markdown(formatContextList(await contextManager.getContexts(), activeCtx));
@@ -219,16 +221,16 @@ export function registerChatParticipant(
           const profiles = await contextManager.getContexts();
           const profile = selector ? findContextProfile(profiles, selector) : activeCtx;
           stream.markdown(formatContextShow(profile));
-        } else if (/context\s*details/i.test(prompt)) {
+        } else if (/login profile\s*details/i.test(prompt)) {
           stream.markdown(formatContextResponse(activeCtx));
         } else {
-          await vscode.commands.executeCommand('xcsh.openContextPicker');
+          await vscode.commands.executeCommand('xcsh.openLoginPicker');
           stream.markdown(vscode.l10n.t('Profile changes use the native profile picker.'));
         }
       } catch {
         stream.markdown(vscode.l10n.t('Unable to fetch context. Is xcsh running?'));
       }
-      return { metadata: { command: 'context' } };
+      return { metadata: { command: 'login' } };
     }
 
     // resources
@@ -236,12 +238,14 @@ export function registerChatParticipant(
       const activeCtx = await contextManager.getActiveContext();
       if (!activeCtx) {
         stream.markdown(
-          vscode.l10n.t('No active xcsh context. Use the **xcsh: Add Context** command to configure one.'),
+          vscode.l10n.t(
+            'No active F5 login profile. Use the **xcsh: Create F5 Login Profile** command to configure one.',
+          ),
         );
       } else {
         stream.markdown(
           [
-            `**${vscode.l10n.t('Resources')}:** ${vscode.l10n.t('Active context configured')}`,
+            `**${vscode.l10n.t('Resources')}:** ${vscode.l10n.t('F5 login profile active')}`,
             '',
             vscode.l10n.t(
               'Browse resources in the **xcsh** sidebar (Explorer tree view) for full resource listing, viewing, and editing.',

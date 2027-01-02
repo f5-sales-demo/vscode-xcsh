@@ -609,7 +609,7 @@ export class ResourceNode implements XCSHTreeItem {
 interface ExplorerErrorPresentation {
   title: string;
   message: string;
-  command: 'xcsh.editContext' | 'xcsh.refresh';
+  command: 'xcsh.editLoginProfile' | 'xcsh.refresh';
   commandArguments?: unknown[];
 }
 
@@ -619,7 +619,7 @@ export function classifyExplorerError(error: unknown, contextName: string): Expl
       return {
         title: vscode.l10n.t('Authentication failed'),
         message: vscode.l10n.t('The API token for context "{0}" was rejected. Click to edit it.', contextName),
-        command: 'xcsh.editContext',
+        command: 'xcsh.editLoginProfile',
         commandArguments: [contextName],
       };
     }
@@ -690,13 +690,13 @@ class ErrorNode implements XCSHTreeItem {
     item.contextValue = TreeItemContext.ERROR;
     item.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
     item.description =
-      this.retryCommand === 'xcsh.editContext'
+      this.retryCommand === 'xcsh.editLoginProfile'
         ? vscode.l10n.t('Click to edit context')
         : vscode.l10n.t('Click to retry');
     item.tooltip = this.message;
     item.command = {
       command: this.retryCommand,
-      title: this.retryCommand === 'xcsh.editContext' ? vscode.l10n.t('Edit Context') : vscode.l10n.t('Retry'),
+      title: this.retryCommand === 'xcsh.editLoginProfile' ? vscode.l10n.t('Edit Context') : vscode.l10n.t('Retry'),
       arguments: this.commandArguments,
     };
     return item;

@@ -81,7 +81,7 @@ export class ContextSelectorProvider implements vscode.WebviewViewProvider {
         void refresh();
         void withErrorHandling(async () => {
           try {
-            await vscode.commands.executeCommand('xcsh.setActiveContext', profileId);
+            await vscode.commands.executeCommand('xcsh.setActiveLoginProfile', profileId);
           } finally {
             pending = false;
             await refresh();

@@ -4,10 +4,9 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ProfileStore, SCIM_VALIDATION_PATH } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { DELEGATED_ACCESS_STANDARD_PATH, ProfileStore, SCIM_VALIDATION_PATH } from '@f5-sales-demo/xcsh-f5-core/login';
 import { XCSHClient } from '../../api/client';
 import { ContextManager } from '../../config/contextManager';
-import { getLocalContextsDir } from '../../config/contextPaths';
 import { activeContextLocator } from '../../config/contextTypes';
 import { XCSHApiError } from '../../utils/errors';
 
@@ -30,33 +29,17 @@ function memoryState() {
   };
 }
 
-function secretStorage() {
-  const values = new Map<string, string>();
-  return {
-    get: (key: string) => Promise.resolve(values.get(key)),
-    store: (key: string, value: string) => {
-      values.set(key, value);
-      return Promise.resolve();
-    },
-    delete: (key: string) => {
-      values.delete(key);
-      return Promise.resolve();
-    },
-  };
-}
-
 describe('verified editor contexts', () => {
   const originalEnv = process.env;
   let root: string;
   let store: ProfileStore;
   let state: ReturnType<typeof memoryState>;
-  let secrets: ReturnType<typeof secretStorage>;
   let managers: ContextManager[];
   let fetchMock: jest.SpiedFunction<typeof fetch>;
   let namespaceRead: jest.SpiedFunction<XCSHClient['readNamespace']>;
 
   const manager = (workspace = root, workspaceState = state) => {
-    const value = new ContextManager(secrets, workspaceState);
+    const value = new ContextManager(workspaceState);
     managers.push(value);
     value.initFileWatcher(workspace);
     return value;
@@ -67,7 +50,6 @@ describe('verified editor contexts', () => {
     process.env = { ...originalEnv, XDG_CONFIG_HOME: root };
     store = new ProfileStore();
     state = memoryState();
-    secrets = secretStorage();
     managers = [];
     namespaceRead = jest
       .spyOn(XCSHClient.prototype, 'readNamespace')
@@ -95,7 +77,7 @@ describe('verified editor contexts', () => {
     const a = manager();
     const id = await a.addContext(profile);
     const raw = store.reviewTarget({ name: id }).raw;
-    expect(JSON.parse(raw)).toMatchObject({ id, version: 4, kind: 'connection' });
+    expect(JSON.parse(raw)).toMatchObject({ id, version: 5, kind: 'connection' });
     expect(JSON.parse(raw)).not.toHaveProperty('defaultNamespace');
     await a.setActiveContext(id);
     await a.setContextNamespace(id, 'app');
@@ -173,7 +155,7 @@ describe('verified editor contexts', () => {
     expect(handoff.selection).toMatchObject({ profileId, namespace: 'app' });
     expect(history && value.isCurrentScopeHistory(history, raw)).toBe(true);
     expect(history && value.isCurrentScopeHistory(history, 'different revision')).toBe(false);
-    expect(state.update.mock.calls.filter(([key]) => key.startsWith('xcsh.verifiedContext.v1'))).toHaveLength(1);
+    expect(state.update.mock.calls.filter(([key]) => key.startsWith('xcsh.verifiedLogin.v2'))).toHaveLength(1);
     const active = await value.getActiveContext();
     const nextGeneration = await value.beginScopeReview(signal);
     expect(await value.applyExactScope(source, target, 'app', nextGeneration, signal)).toBe(false);
@@ -297,11 +279,11 @@ describe('verified editor contexts', () => {
     const signal = new AbortController().signal;
     const generation = await value.beginScopeReview(signal);
     let route = 'managed-example';
-    fetchMock.mockImplementation(() =>
+    fetchMock.mockImplementation((input) =>
       Promise.resolve(
-        Response.json({
-          access_config: [{ name: 'tenant-1', link: { name: route } }],
-        }),
+        new URL(String(input)).pathname === DELEGATED_ACCESS_STANDARD_PATH
+          ? Response.json({ state: 'AS_SUBSCRIBED' })
+          : Response.json({ access_config: [{ name: 'tenant-1', link: { name: route } }] }),
       ),
     );
     const prepared = await value.prepareExactScope(
@@ -428,6 +410,9 @@ describe('verified editor contexts', () => {
     let routed = 'customer-123';
     fetchMock.mockImplementation((input) => {
       const url = new URL(String(input));
+      if (url.pathname === DELEGATED_ACCESS_STANDARD_PATH) {
+        return Promise.resolve(Response.json({ state: 'AS_SUBSCRIBED' }));
+      }
       if (url.pathname.endsWith('/managed_tenants_by_user')) {
         return Promise.resolve(Response.json({ access_config: [{ name: discovered, link: { name: 'delegate' } }] }));
       }
@@ -452,8 +437,12 @@ describe('verified editor contexts', () => {
     const value = manager();
     let route = 'delegate';
     const tenantId = 'customer-123';
-    fetchMock.mockImplementation(() =>
-      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: route } }] })),
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        new URL(String(input)).pathname === DELEGATED_ACCESS_STANDARD_PATH
+          ? Response.json({ state: 'AS_SUBSCRIBED' })
+          : Response.json({ access_config: [{ name: tenantId, link: { name: route } }] }),
+      ),
     );
     await value.setActiveContext(saved.name, { kind: 'managed', tenantId }, route);
     route = 'renamed';
@@ -467,8 +456,12 @@ describe('verified editor contexts', () => {
   function newDelegation() {
     const tenantId = 'customer-123';
     const routeName = 'delegate';
-    fetchMock.mockImplementation(() =>
-      Promise.resolve(Response.json({ access_config: [{ name: tenantId, link: { name: routeName } }] })),
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        new URL(String(input)).pathname === DELEGATED_ACCESS_STANDARD_PATH
+          ? Response.json({ state: 'AS_SUBSCRIBED' })
+          : Response.json({ access_config: [{ name: tenantId, link: { name: routeName } }] }),
+      ),
     );
     return { tenant: { kind: 'managed' as const, tenantId }, routeName };
   }
@@ -562,57 +555,18 @@ describe('verified editor contexts', () => {
     await expect(a.manageScim(id, 'validate', a.reviewContext(id).raw)).rejects.toThrow('No SCIM credential');
   });
 
-  it('verifies and retires SecretStorage placeholders and rolls back a failed migration', async () => {
-    const a = manager();
-    const name = 'legacy';
-    const credentialId = randomUUID();
-    const secretKey = `xcsh.context.credentials.${credentialId}`;
-    await secrets.store(secretKey, JSON.stringify({ apiToken: profile.apiToken, env: {} }));
-    fs.mkdirSync(store.contextsDir, { recursive: true });
-    const file = path.join(store.contextsDir, `${name}.json`);
-    const raw = JSON.stringify({
-      ...profile,
-      name,
-      apiToken: '<SECRET_STORAGE>',
-      credentialId,
-      version: 1,
-    });
+  it('ignores old profile directories and workspace bindings', async () => {
+    const id = randomUUID();
+    const old = path.join(path.dirname(store.loginProfilesDir), 'contexts');
+    fs.mkdirSync(old, { recursive: true });
+    const file = path.join(old, id + '.json');
+    const raw = JSON.stringify({ ...profile, id, kind: 'connection', version: 4 });
     fs.writeFileSync(file, raw);
-    const choice = { label: name, file };
-    state.update.mockRejectedValueOnce(new Error('write failed'));
-    await expect(a.migrateLegacy(choice, () => Promise.resolve(true))).rejects.toThrow('write failed');
-    expect(fs.readFileSync(file, 'utf8')).toBe(raw);
-    expect(await secrets.get(secretKey)).toBeDefined();
-    expect(await store.listContexts()).toEqual([]);
-    const id = await a.migrateLegacy(choice, () => Promise.resolve(true));
-    expect(await a.getActiveContext()).toMatchObject({ name: id });
-    expect(await secrets.get(secretKey)).toBeUndefined();
-    expect(fs.existsSync(file)).toBe(false);
-  });
-
-  it('requires approval for inline workspace credentials and migrates links by UUID', async () => {
+    await state.update('xcsh.verifiedContext.v1:' + root, { profileId: id, origin });
     const a = manager();
-    const directory = getLocalContextsDir(root);
-    fs.mkdirSync(directory, { recursive: true });
-    const file = path.join(directory, 'fixture.json');
-    fs.writeFileSync(file, JSON.stringify(profile));
-    expect(
-      await a.migrateLegacy({ label: 'fixture', file, workspace: root }, () => Promise.resolve(false)),
-    ).toBeUndefined();
-    expect(await store.listContexts()).toEqual([]);
-    expect(fs.existsSync(file)).toBe(true);
-
-    const legacyFile = path.join(store.contextsDir, 'fixture.json');
-    fs.mkdirSync(store.contextsDir, { recursive: true });
-    fs.writeFileSync(legacyFile, JSON.stringify(profile));
-    fs.writeFileSync(file, JSON.stringify({ context: 'fixture', overrides: { defaultNamespace: 'app' } }));
-    const approve = jest.fn(() => Promise.resolve(true));
-    const id = await a.migrateLegacy({ label: 'fixture', file, workspace: root }, approve);
-    expect(approve).not.toHaveBeenCalled();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
-      context: id,
-      overrides: { defaultNamespace: 'app' },
-    });
-    expect(await a.getActiveContext()).toMatchObject({ name: id, defaultNamespace: 'app' });
+    expect(await a.getActiveContext()).toBeNull();
+    expect(await a.getContexts()).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, 'utf8')).toBe(raw);
   });
 });

@@ -93,7 +93,7 @@ describe('XCSHExplorerProvider root items', () => {
   });
 
   it.each([
-    [new XCSHApiError(401), 'Authentication failed', 'xcsh.editContext', ['ctx1']],
+    [new XCSHApiError(401), 'Authentication failed', 'xcsh.editLoginProfile', ['ctx1']],
     [new XCSHApiError(403), 'Permission denied', 'xcsh.refresh', undefined],
     [new XCSHApiError(429), 'Rate limited', 'xcsh.refresh', undefined],
     [new XCSHApiError(503), 'Server unavailable', 'xcsh.refresh', undefined],

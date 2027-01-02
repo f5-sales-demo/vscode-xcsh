@@ -66,7 +66,7 @@ test('only an available connection invokes activation and cancellation restores 
   receive('select', a.name);
   await new Promise(setImmediate);
   expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(1);
-  expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.setActiveContext', a.name);
+  expect(vscode.commands.executeCommand).toHaveBeenCalledWith('xcsh.setActiveLoginProfile', a.name);
   expect(state()).toMatchObject({ activeId: b.name, pending: false });
 });
 

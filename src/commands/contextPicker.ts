@@ -127,7 +127,6 @@ export class ContextPickerController {
       [
         { label: vscode.l10n.t('Import Profile Bundle'), command: 'xcsh.importProfiles' },
         { label: vscode.l10n.t('Export Masked Profile Bundle'), command: 'xcsh.exportProfiles' },
-        { label: vscode.l10n.t('Migrate Legacy Profile'), command: 'xcsh.migrateLegacyContext' },
       ],
       { placeHolder: vscode.l10n.t('Manage Profiles'), ignoreFocusOut: true },
     );
@@ -183,11 +182,11 @@ export class ContextPickerController {
         if (active?.name === name) {
           showWarning(vscode.l10n.t('Switch profiles before deleting the active profile.'));
         } else {
-          await vscode.commands.executeCommand('xcsh.deleteContext', name, raw);
+          await vscode.commands.executeCommand('xcsh.deleteLoginProfile', name, raw);
         }
         break;
       case 'environment':
-        await vscode.commands.executeCommand('xcsh.manageContextEnv', name);
+        await vscode.commands.executeCommand('xcsh.manageLoginProfileEnv', name);
         break;
       case 'scim':
         await vscode.commands.executeCommand('xcsh.manageScimCredential', name);

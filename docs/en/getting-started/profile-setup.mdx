@@ -3,22 +3,22 @@ title: Configure F5 XC connections
 description: Save, verify, and restore F5 Distributed Cloud connections in VS Code and Kiro.
 ---
 
-Open the **Contexts** view and choose **Create Profile**. Enter the operating
+Open the **F5 Login Profiles** view and choose **Create F5 Login Profile**. Enter the operating
 tenant’s HTTPS URL and API token. xcsh verifies the connection and saves it
-under a UUID in `~/.config/xcsh/contexts/`, or
-`$XDG_CONFIG_HOME/xcsh/contexts/`. The editor and xcsh CLI use the same
+under a UUID in `~/.config/xcsh/login-profiles/`, or
+`$XDG_CONFIG_HOME/xcsh/login-profiles/`. The editor and xcsh CLI use the same
 profiles. Keep the profile files private.
 
-Choose a saved connection from the **Contexts** dropdown. xcsh checks for
+Choose a saved connection from the **F5 Login Profiles** dropdown. xcsh checks for
 managed tenants and applies the operating tenant when no choice is needed.
 When managed tenants are available, choose the operating tenant or search
 the managed tenants by name or ID. xcsh verifies and applies the selected
 destination. Use **Switch Tenant** to choose another tenant on the active
-connection. The dropdown shows the verified active context.
+connection. The dropdown shows the verified active profile and tenant.
 
 ```mermaid
 flowchart TD
-    A["Select a connection in Contexts"] --> D{"Discover managed tenants"}
+    A["Select a profile in F5 Login Profiles"] --> D{"Discover managed tenants"}
     B["Create a connection"] --> C["Verify credentials and save profile"]
     C --> D
     D -->|"Empty inventory or plain profile without delegated access"| O["Verify operating tenant"]
@@ -28,7 +28,7 @@ flowchart TD
     E -->|"Choose operating"| O
     P -->|"Operating"| O
     P -->|"Managed"| M["Verify managed tenant ID and route"]
-    O -->|"Verified"| S["Apply context and list namespaces in Resources"]
+    O -->|"Verified"| S["Apply the profile and list namespaces in Resources"]
     M -->|"Verified"| S
     M -->|"Profile update required"| R["Approve Delegated Access and SCIM credential retirement"]
     R --> S
@@ -39,7 +39,7 @@ flowchart TD
 
 If discovery fails, retry, explicitly choose the operating tenant, or go back.
 Escape leaves the previous scope in use. A newly saved connection remains in
-**Contexts**. When a managed destination requires enabling Delegated Access
+**F5 Login Profiles**. When a managed destination requires enabling Delegated Access
 on the saved profile, the review shows the update and explains that applying
 the destination removes any SCIM credential saved for the previous revision.
 
@@ -50,23 +50,20 @@ from **Resources**.
 
 ## Manage a connection
 
-Open the **Contexts** view’s More Actions menu to manage saved connections.
+Open the **F5 Login Profiles** view’s More Actions menu to manage saved connections.
 
-- **Edit Context** changes the operating URL or rotates the API token. A
+- **Edit F5 Login Profile** changes the operating URL or rotates the API token. A
   changed URL requires a new token.
-- **Validate Context** checks the API token against the saved endpoint.
-- **Manage Context Env** sets profile environment values, including optional
+- **Validate F5 Login Profile** checks the API token against the saved endpoint.
+- **Manage F5 Login Profile Environment** sets profile environment values, including optional
   web-console credentials.
 - **Manage SCIM Credential** sets, validates, or removes the separate SCIM
   Bearer token on a saved profile. Validation reports the result of a one-item
   Users request. Replacing or deleting the profile retires the SCIM credential.
-- **Migrate Legacy Context** converts an earlier named profile, SecretStorage
-  placeholder, or trusted workspace link. The editor verifies the replacement
-  and asks before moving inline workspace credentials into the shared store.
 
 ## Work in a namespace
 
-After applying a context, click a namespace in **Resources** to activate it
+After applying a profile, click a namespace in **Resources** to activate it
 for the workspace. Expand the active namespace to browse its resources. Use
 **Create Namespace** or **Edit Namespace Description** to review and apply a
 change. **Delete Namespace** shows the tenant and namespace before cascade
@@ -78,7 +75,7 @@ inventory. Refresh the scope before deciding whether to review a new change.
 
 ## Use xcsh chat and the terminal
 
-The editor’s Contexts and Explorer views run in the extension host. The
+The editor’s F5 Login Profiles and Explorer views run in the extension host. The
 optional xcsh worker and integrated terminal need a CLI that supports the
-editor context protocol. The editor passes the verified profile, tenant and
+editor login handoff. The editor passes the verified profile, tenant and
 namespace selection, and the CLI verifies it from the shared store.

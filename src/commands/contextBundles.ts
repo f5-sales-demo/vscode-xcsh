@@ -77,6 +77,6 @@ export class ContextBundleController {
       throw new Error(vscode.l10n.t('Refusing to export an unmasked profile bundle.'));
     }
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(`${JSON.stringify(bundle, null, 2)}\n`));
-    showInfo(vscode.l10n.t('Exported {0} masked profile(s).', bundle.contexts.length));
+    showInfo(vscode.l10n.t('Exported {0} masked profile(s).', bundle.profiles.length));
   }
 }

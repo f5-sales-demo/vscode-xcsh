@@ -1,4 +1,4 @@
-import { ContextError } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { ContextError } from '@f5-sales-demo/xcsh-f5-core/login';
 import type { XCSHClient } from '../api/client';
 import type { ContextManager } from '../config/contextManager';
 import { activeContextLocator, normalizeApiUrl } from '../config/contextTypes';

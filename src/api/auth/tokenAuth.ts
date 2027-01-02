@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import * as https from 'node:https';
-import { buildXcshAuthHeaders } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { buildXcshAuthHeaders } from '@f5-sales-demo/xcsh-f5-core/login';
 import { API_ENDPOINTS } from '../../generated/constants';
 import { getLogger } from '../../utils/logger';
 import type { AuthProvider, TokenAuthConfig } from './index';

@@ -11,7 +11,7 @@ import {
   type NamespaceWrite,
   parseNamespaceInventory,
   parseNamespaceObject,
-} from '@f5-sales-demo/xcsh-f5-core/contexts';
+} from '@f5-sales-demo/xcsh-f5-core/login';
 import { XCSHApiError } from '../utils/errors';
 import { getLogger } from '../utils/logger';
 import type { AuthProvider } from './auth';

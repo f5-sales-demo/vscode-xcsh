@@ -225,39 +225,39 @@
       "xcsh-explorer": [
         {
           "id": "xcsh.profiles",
-          "name": "%view.profiles.name%",
-          "contextualTitle": "%view.profiles.contextualTitle%",
+          "name": "%view.loginProfiles.name%",
+          "contextualTitle": "%view.loginProfiles.contextualTitle%",
           "type": "webview"
         },
         {
           "id": "xcsh.explorer",
           "name": "%view.explorer.name%",
           "contextualTitle": "%view.explorer.contextualTitle%",
-          "when": "xcsh.hasActiveContext || xcsh.hasPendingNamespace"
+          "when": "xcsh.hasActiveLoginProfile || xcsh.hasPendingNamespace"
         }
       ]
     },
     "commands": [
       {
-        "command": "xcsh.addContext",
-        "title": "%command.addContext.title%",
+        "command": "xcsh.addLoginProfile",
+        "title": "%command.addLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(add)"
       },
       {
         "command": "xcsh.createProfilePrototype",
-        "title": "Create Profile",
+        "title": "Create F5 Login Profile",
         "category": "xcsh",
         "icon": "$(add)"
       },
       {
-        "command": "xcsh.applyContextPrototype",
+        "command": "xcsh.applyLoginPrototype",
         "title": "Apply Context",
         "category": "xcsh",
         "icon": "$(target)"
       },
       {
-        "command": "xcsh.openContextPicker",
+        "command": "xcsh.openLoginPicker",
         "title": "Apply Context",
         "category": "xcsh",
         "icon": "$(target)"
@@ -286,32 +286,32 @@
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "xcsh.editContext",
-        "title": "%command.editContext.title%",
+        "command": "xcsh.editLoginProfile",
+        "title": "%command.editLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(edit)"
       },
       {
-        "command": "xcsh.manageContextEnv",
-        "title": "%command.manageContextEnv.title%",
+        "command": "xcsh.manageLoginProfileEnv",
+        "title": "%command.manageLoginProfileEnv.title%",
         "category": "xcsh",
         "icon": "$(symbol-variable)"
       },
       {
-        "command": "xcsh.validateContext",
-        "title": "%command.validateContext.title%",
+        "command": "xcsh.validateLoginProfile",
+        "title": "%command.validateLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(verified)"
       },
       {
-        "command": "xcsh.deleteContext",
-        "title": "%command.deleteContext.title%",
+        "command": "xcsh.deleteLoginProfile",
+        "title": "%command.deleteLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(trash)"
       },
       {
-        "command": "xcsh.setActiveContext",
-        "title": "%command.setActiveContext.title%",
+        "command": "xcsh.setActiveLoginProfile",
+        "title": "%command.applyLoginProfile.title%",
         "category": "xcsh",
         "icon": "$(check)"
       },
@@ -607,12 +607,6 @@
         "icon": "$(key)"
       },
       {
-        "command": "xcsh.migrateLegacyContext",
-        "title": "Migrate Legacy Context",
-        "category": "xcsh",
-        "icon": "$(history)"
-      },
-      {
         "command": "xcsh.createNamespace",
         "title": "Create Namespace",
         "category": "xcsh",
@@ -638,13 +632,8 @@
           "group": "navigation@2"
         },
         {
-          "command": "xcsh.migrateLegacyContext",
-          "when": "view == xcsh.profiles",
-          "group": "1_profile@6"
-        },
-        {
           "command": "xcsh.createNamespace",
-          "when": "view == xcsh.explorer && xcsh.hasActiveContext",
+          "when": "view == xcsh.explorer && xcsh.hasActiveLoginProfile",
           "group": "navigation@3"
         },
         {
@@ -654,7 +643,7 @@
         },
         {
           "command": "xcsh.switchTenant",
-          "when": "view == xcsh.profiles && xcsh.hasActiveContext",
+          "when": "view == xcsh.profiles && xcsh.hasActiveLoginProfile",
           "group": "navigation@1"
         },
         {
@@ -663,12 +652,12 @@
           "group": "1_profile@0"
         },
         {
-          "command": "xcsh.editContext",
+          "command": "xcsh.editLoginProfile",
           "when": "view == xcsh.profiles",
           "group": "1_profile@1"
         },
         {
-          "command": "xcsh.manageContextEnv",
+          "command": "xcsh.manageLoginProfileEnv",
           "when": "view == xcsh.profiles",
           "group": "1_profile@2"
         },
@@ -678,12 +667,12 @@
           "group": "1_profile@3"
         },
         {
-          "command": "xcsh.validateContext",
+          "command": "xcsh.validateLoginProfile",
           "when": "view == xcsh.profiles",
           "group": "1_profile@4"
         },
         {
-          "command": "xcsh.deleteContext",
+          "command": "xcsh.deleteLoginProfile",
           "when": "view == xcsh.profiles",
           "group": "1_profile@5"
         }
@@ -852,15 +841,15 @@
       "commandPalette": [
         {
           "command": "xcsh.cloudStatus.openDashboard",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
           "command": "xcsh.cloudStatus.refresh",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
           "command": "xcsh.cloudStatus.openExternal",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
           "command": "xcsh.cloudStatus.viewMaintenance",
@@ -880,22 +869,22 @@
         },
         {
           "command": "xcsh.showPlan",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
           "command": "xcsh.showQuotas",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
           "command": "xcsh.activateAddon",
-          "when": "xcsh.hasSelectedContext"
+          "when": "xcsh.hasSelectedLoginProfile"
         },
         {
-          "command": "xcsh.applyContextPrototype",
+          "command": "xcsh.applyLoginPrototype",
           "when": "xcsh.contextPrototype"
         },
         {
-          "command": "xcsh.addContext",
+          "command": "xcsh.addLoginProfile",
           "when": "false"
         },
         {
@@ -903,11 +892,11 @@
           "when": "false"
         },
         {
-          "command": "xcsh.openContextPicker",
+          "command": "xcsh.openLoginPicker",
           "when": "!xcsh.contextPrototype"
         },
         {
-          "command": "xcsh.setActiveContext",
+          "command": "xcsh.setActiveLoginProfile",
           "when": "false"
         },
         {
@@ -1071,8 +1060,8 @@
             "description": "%chat.xcsh.command.status%"
           },
           {
-            "name": "context",
-            "description": "%chat.xcsh.command.context%"
+            "name": "login",
+            "description": "%chat.xcsh.command.login%"
           },
           {
             "name": "resources",
@@ -1187,7 +1176,7 @@
   "dependencies": {
     "@f5-sales-demo/pi-resource-management": "26.23.3",
     "@f5-sales-demo/pi-utils": "^23.9.5",
-    "@f5-sales-demo/xcsh-f5-core": "26.23.1",
+    "@f5-sales-demo/xcsh-f5-core": "36.0.1",
     "dompurify": "3.5.1",
     "marked": "^18.1.1",
     "react": "^19.3.1",
@@ -1209,7 +1198,7 @@
     "deepmerge": "npm:@stackline/deepmerge@1.1.0",
     "re2js": "2.9.1",
     "glob": "$glob",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.33",
     "semver@6": "6.3.2",
     "semver@7": "7.8.6",
     "parse5": "8.1.1"
@@ -1238,7 +1227,7 @@
     "@vscode/vsce": "^4.0.0",
     "eslint": "10.13.0",
     "eslint-config-prettier": "10.1.8",
-    "glob": "14.0.7",
+    "glob": "15.0.21",
     "globals": "17.13.0",
     "husky": "^9.1.7",
     "jest": "^30.5.2",

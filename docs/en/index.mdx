@@ -41,30 +41,30 @@ The extension bridges your local developer environment and the F5 Distributed Cl
 +-------------------------------------------------------------------------+
 ```
 
-1. **Context and Credential Manager**: Resolves target tenants and credentials using a 3-tier hierarchy (`env` variables, workspace-local configurations in `.xcsh/contexts/`, and secure user storage in VS Code `SecretStorage`).
+1. **F5 Login Profiles**: Select a verified operating or managed tenant using a profile in the shared xcsh login store.
 2. **Virtual File System (`xcsh://`)**: Exposes remote F5 Distributed Cloud resources as local JSON documents. Saving buffer changes immediately serializes and applies the resource definition to the target tenant API.
 3. **OpenAPI Schema and Diagnostic Engine**: Pre-warms resource schemas derived from F5 Distributed Cloud OpenAPI specifications, providing real-time autocompletion, field requirement validation, and mutual exclusivity conflict diagnostics.
 4. **Embedded Agent Subprocess**: Operates an integrated `xcsh` background process communicating via a bi-directional Remote Procedure Call (RPC) bridge over standard input/output (`stdio`), powering the `@xcsh` Copilot Chat Participant and Language Model Tools.
 
 ## Core Capabilities
 
-| Capability | Description | Target Workflows |
-| :--- | :--- | :--- |
-| **Resource Explorer** | Navigate 236+ resource types across 25 domains with curated Console and Full catalog views. | Day-2 operations, resource discovery, live inventory inspection. |
-| **Direct Resource Editing** | Open and edit live cloud configurations using the `xcsh://` virtual file system. | Immediate updates, configuration reviews, inline adjustments. |
-| **Declarative File Operations** | Validate, diff, apply, and delete local JSON and YAML manifests against live tenant state. | GitOps workflows, automated deployments, configuration reviews. |
-| **Schema Validation & IntelliSense** | Author manifests with autocompletion, hover docs, and instant conflict detection. | Safe configuration authoring, compliance checking. |
-| **Real-Time Observability** | Query access logs, request metrics, and generate visual topology diagrams. | Incident triage, performance analysis, architecture validation. |
-| **Platform Health Monitoring** | Track global service health, active incidents, maintenance windows, and Points of Presence (PoPs). | Availability monitoring, maintenance awareness. |
-| **Subscription & Quota Tracking** | Inspect active plan tiers, track resource quota consumption, and manage add-ons. | Capacity planning, quota management. |
-| **Agentic AI Assistance** | Query infrastructure, generate manifests, and troubleshoot using `@xcsh` in VS Code Chat. | Guided configuration, accelerated diagnosis. |
+| Capability                           | Description                                                                                        | Target Workflows                                                 |
+| :----------------------------------- | :------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------- |
+| **Resource Explorer**                | Navigate 236+ resource types across 25 domains with curated Console and Full catalog views.        | Day-2 operations, resource discovery, live inventory inspection. |
+| **Direct Resource Editing**          | Open and edit live cloud configurations using the `xcsh://` virtual file system.                   | Immediate updates, configuration reviews, inline adjustments.    |
+| **Declarative File Operations**      | Validate, diff, apply, and delete local JSON and YAML manifests against live tenant state.         | GitOps workflows, automated deployments, configuration reviews.  |
+| **Schema Validation & IntelliSense** | Author manifests with autocompletion, hover docs, and instant conflict detection.                  | Safe configuration authoring, compliance checking.               |
+| **Real-Time Observability**          | Query access logs, request metrics, and generate visual topology diagrams.                         | Incident triage, performance analysis, architecture validation.  |
+| **Platform Health Monitoring**       | Track global service health, active incidents, maintenance windows, and Points of Presence (PoPs). | Availability monitoring, maintenance awareness.                  |
+| **Subscription & Quota Tracking**    | Inspect active plan tiers, track resource quota consumption, and manage add-ons.                   | Capacity planning, quota management.                             |
+| **Agentic AI Assistance**            | Query infrastructure, generate manifests, and troubleshoot using `@xcsh` in VS Code Chat.          | Guided configuration, accelerated diagnosis.                     |
 
 ## Documentation Roadmap
 
 Navigate the documentation sections below based on your current operational stage:
 
 - **[Installation](/getting-started/installation)**: Verify environment requirements and install the extension via the Marketplace or manual VSIX package.
-- **[Profile Setup](/getting-started/profile-setup)**: Configure API tokens or PKCS#12 (`.p12`) certificates across 3-tier resolution contexts.
+- **[Profile Setup](/getting-started/profile-setup)**: Create and verify a shared API-token login profile.
 - **[Resource Management](/features/resource-management)**: Browse namespaces, inspect properties, edit live resources, and export configurations.
 - **[Manifest Operations](/features/manifest-operations)**: Perform declarative apply, diff, and delete operations on workspace files.
 - **[JSON & YAML IntelliSense](/features/json-intellisense)**: Use OpenAPI-driven autocompletion, hover documentation, and conflict resolution Code Actions.

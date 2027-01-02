@@ -10,7 +10,7 @@ import {
   verifyDraftCredentials,
   XCSH_API_TOKEN,
   XCSH_API_URL,
-} from '@f5-sales-demo/xcsh-f5-core/contexts';
+} from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import {
   type ContextManager,

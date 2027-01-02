@@ -1,22 +1,19 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   ContextError,
-  type ContextHandoff,
   DuplicateContextError,
   delegatedApiBase,
   discoverManagedTenants,
   type ExportBundle,
   findManagedTenantById,
   type ImportResult,
-  isContextId,
   isNamespaceName,
   isSavedContextToken,
   isSensitiveEnvKey,
+  type LoginHandoff,
   newContextId,
   type PreparedProfileImport,
   ProfileStore,
@@ -31,23 +28,15 @@ import {
   XCSH_API_TOKEN,
   XCSH_API_URL,
   XCSH_NAMESPACE,
-} from '@f5-sales-demo/xcsh-f5-core/contexts';
+} from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import { TokenAuthProvider } from '../api/auth/tokenAuth';
 import { XCSHClient } from '../api/client';
 import { getLogger } from '../utils/logger';
-import { getActiveContextPath, getContextPath, getLocalActiveContextPath, getLocalContextsDir } from './contextPaths';
-import { isPointerContext } from './contextResolver';
-import {
-  activeContextLocator,
-  type ContextManagerInterface,
-  isValidContextName,
-  type XCSHContext,
-} from './contextTypes';
-import { LegacyContexts, readLegacyFile } from './legacyContexts';
+import { activeContextLocator, type ContextManagerInterface, type XCSHContext } from './contextTypes';
 
-const BINDING_KEY = 'xcsh.verifiedContext.v1';
-const HISTORY_KEY = 'xcsh.verifiedContextHistory.v1';
+const BINDING_KEY = 'xcsh.verifiedLogin.v2';
+const HISTORY_KEY = 'xcsh.verifiedLoginHistory.v2';
 const HISTORY_LIMIT = 8;
 const INHERITED = 'environment';
 type WorkspaceState = Pick<vscode.Memento, 'get' | 'update'>;
@@ -95,16 +84,9 @@ export class MissingScopeNamespaceError extends ContextError {
     super(vscode.l10n.t('Namespace {0} was not found.', namespace));
   }
 }
-export interface LegacyContextChoice {
-  readonly label: string;
-  readonly file: string;
-  readonly workspace?: string;
-}
-
 export class ContextManager implements ContextManagerInterface, vscode.Disposable {
   private readonly logger = getLogger();
   private readonly store = new ProfileStore(undefined, undefined, () => this.logger.warn('context.read.failed'));
-  private readonly legacy: LegacyContexts;
   private readonly changed = new vscode.EventEmitter<void>();
   private readonly operatingTenantNames = new Map<string, { origin: string; revision: string; fullName: string }>();
   readonly onDidChangeContext = this.changed.event;
@@ -119,13 +101,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
   private restore: Promise<void> = Promise.resolve();
   private writes: Promise<void> = Promise.resolve();
 
-  constructor(
-    secrets: Pick<vscode.SecretStorage, 'get' | 'delete' | 'store'>,
-    private readonly state?: WorkspaceState,
-    private readonly globalState?: WorkspaceState,
-  ) {
-    this.legacy = new LegacyContexts(secrets);
-  }
+  constructor(private readonly state?: WorkspaceState) {}
 
   private key(): string {
     return `${BINDING_KEY}:${this.folder ?? ''}`;
@@ -148,10 +124,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     const generation = ++this.generation;
     const key = this.key();
     const saved = this.state?.get<unknown>(key);
-    this.selectionRequired =
-      saved !== undefined ||
-      fs.existsSync(getActiveContextPath()) ||
-      Boolean(folder && fs.existsSync(getLocalActiveContextPath(folder)));
+    this.selectionRequired = saved !== undefined;
     this.restore = this.writes.then(() => {
       if (generation !== this.generation) {
         return;
@@ -159,7 +132,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
       return this.restoreSelection(this.state?.get<unknown>(key), generation);
     });
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.file(path.dirname(this.store.contextsDir)), 'contexts/*.json'),
+      new vscode.RelativePattern(vscode.Uri.file(this.store.loginProfilesDir), '*.json'),
     );
     const update = () => {
       this.checkActive();
@@ -290,7 +263,7 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     return Boolean(this.checkActive());
   }
 
-  async getHandoff(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }> {
+  async getHandoff(): Promise<LoginHandoff & { revision: number; inheritedNamespace?: string }> {
     await this.restore;
     return {
       selection: this.checkActive()?.selection ?? null,
@@ -1173,145 +1146,6 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
         }
       },
     });
-  }
-
-  listLegacyContexts(workspace?: string): LegacyContextChoice[] {
-    const list = (directory: string, workspace?: string) => {
-      try {
-        if (workspace && fs.realpathSync(directory) !== path.join(fs.realpathSync(workspace), '.xcsh', 'contexts')) {
-          return [];
-        }
-        return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-          if (!entry.isFile() || !entry.name.endsWith('.json')) {
-            return [];
-          }
-          const label = entry.name.slice(0, -5);
-          return isValidContextName(label) && (workspace || !isContextId(label))
-            ? [{ label, file: path.join(directory, entry.name), workspace }]
-            : [];
-        });
-      } catch {
-        return [];
-      }
-    };
-    return [
-      ...list(this.store.contextsDir),
-      ...(workspace && vscode.workspace.isTrusted ? list(getLocalContextsDir(workspace), workspace) : []),
-    ];
-  }
-
-  async migrateLegacy(choice: LegacyContextChoice, promoteInline: () => Promise<boolean>): Promise<string | undefined> {
-    if (!this.listLegacyContexts(this.folder).some((entry) => entry.file === choice.file)) {
-      throw new ContextError(vscode.l10n.t('The legacy context is outside the trusted profile locations.'));
-    }
-    const generation = this.generation;
-    const raw = readLegacyFile(choice.file);
-    const value: unknown = JSON.parse(raw);
-    const pointer = choice.workspace ? (isPointerContext(value) ? value : undefined) : undefined;
-    if (pointer && !isValidContextName(pointer.context)) {
-      throw new ContextError(vscode.l10n.t('The legacy workspace link has an invalid target.'));
-    }
-    const name = pointer?.context ?? choice.label;
-    const sourcePath = pointer ? getContextPath(name) : choice.file;
-    const aliasKey = `xcsh.migratedProfile.${name}`;
-    const alias =
-      pointer && !fs.existsSync(sourcePath)
-        ? this.globalState?.get<{ profileId: string; origin: string }>(aliasKey)
-        : undefined;
-    const source = alias ? this.store.targetPath({ name: alias.profileId }) : sourcePath;
-    const sourceRaw = source === choice.file ? raw : readLegacyFile(source);
-    const stored =
-      alias || (pointer && isContextId(name))
-        ? {
-            context: this.store.resolveTarget({ name: alias?.profileId ?? name }),
-            secret: undefined,
-          }
-        : await this.legacy.read(sourceRaw, name);
-    if (alias && stored.context?.apiUrl !== alias.origin) {
-      throw new ContextError(vscode.l10n.t('The migrated connection endpoint changed. Review the workspace link.'));
-    }
-    if (!stored.context) {
-      throw new ContextError(
-        vscode.l10n.t('The legacy connection could not be read. Review the file and credential storage.'),
-      );
-    }
-    if (choice.workspace && !pointer && !(await promoteInline())) {
-      return undefined;
-    }
-
-    const { context } = stored;
-    const matches = this.store.checkConnectionCredentials(context.apiUrl, context.apiToken);
-    const options = (profile: XCSHContext) => ({
-      env: profile.env ?? {},
-      sensitiveKeys: profile.sensitiveKeys ?? [],
-      knowledgeSources: profile.knowledgeSources ?? [],
-      includeSkills: profile.includeSkills ?? [],
-      excludeSkills: profile.excludeSkills ?? [],
-    });
-    const existing = matches[0];
-    if (matches.length > 1 || (existing && !isDeepStrictEqual(options(existing), options(context)))) {
-      throw new ContextError(
-        vscode.l10n.t('An existing connection has conflicting settings. Review the profiles before migrating.'),
-      );
-    }
-    if (generation !== this.generation) {
-      throw new ContextError(vscode.l10n.t('Workspace selection changed. Start migration again.'));
-    }
-    const profileId = existing?.name ?? (await this.addContext(context));
-    const revision = this.reviewContext(profileId).raw;
-    try {
-      if (
-        generation !== this.generation ||
-        readLegacyFile(source) !== sourceRaw ||
-        readLegacyFile(choice.file) !== raw
-      ) {
-        throw new ContextError(vscode.l10n.t('The legacy context or workspace selection changed. Review it again.'));
-      }
-      await this.setActiveContext(
-        profileId,
-        { kind: 'operating' },
-        undefined,
-        pointer?.overrides?.defaultNamespace ?? context.defaultNamespace,
-        revision,
-      );
-    } catch (error) {
-      if (!existing) {
-        try {
-          await this.store.deleteContext(profileId, revision);
-        } catch {
-          this.logger.warn('context.read.failed');
-        }
-      }
-      this.changed.fire();
-      throw error;
-    }
-    if (readLegacyFile(choice.file) === raw && this.reviewContext(profileId).raw === revision) {
-      if (pointer) {
-        const staging = fs.mkdtempSync(path.join(path.dirname(choice.file), '.migration-'));
-        try {
-          const file = path.join(staging, 'link.json');
-          fs.writeFileSync(file, JSON.stringify({ context: profileId, overrides: pointer.overrides }, undefined, 2), {
-            mode: 0o600,
-          });
-          if (readLegacyFile(choice.file) === raw) {
-            fs.renameSync(file, choice.file);
-          }
-        } finally {
-          fs.rmSync(staging, { recursive: true, force: true });
-        }
-      } else {
-        if (!choice.workspace) {
-          await this.globalState?.update(aliasKey, { profileId, origin: context.apiUrl });
-        }
-        if (readLegacyFile(choice.file) === raw) {
-          fs.unlinkSync(choice.file);
-          if (stored.secret) {
-            await this.legacy.retireSecret(stored.secret);
-          }
-        }
-      }
-    }
-    return profileId;
   }
 
   dispose(): void {

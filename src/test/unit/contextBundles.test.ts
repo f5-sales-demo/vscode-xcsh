@@ -7,19 +7,19 @@ import type { ContextManager } from '../../config/contextManager';
 test('stale import approval writes nothing and the review is credential-free', async () => {
   const uri = vscode.Uri.file('/tmp/profiles.json');
   const bundle = {
-    version: 2,
+    version: 3,
     tokensMasked: false,
-    contexts: [
+    profiles: [
       {
         id: '00000000-0000-4000-8000-000000000001',
         kind: 'connection',
-        version: 4,
+        version: 5,
         apiUrl: 'https://tenant.example.test',
         apiToken: 'private-import-token',
       },
     ],
   };
-  const imported = bundle.contexts[0];
+  const imported = bundle.profiles[0];
   if (!imported) {
     throw new Error('Expected import fixture');
   }
@@ -55,10 +55,10 @@ test('stale import approval writes nothing and the review is credential-free', a
 test('export always requests and writes a masked bundle', async () => {
   const uri = vscode.Uri.file('/tmp/profiles-masked.json');
   const bundle = {
-    version: 2,
+    version: 3,
     exportedAt: '2026-12-20T00:00:00.000Z',
     tokensMasked: true,
-    contexts: [{ id: '00000000-0000-4000-8000-000000000001', apiToken: '••••' }],
+    profiles: [{ id: '00000000-0000-4000-8000-000000000001', apiToken: '••••' }],
   };
   const exportMaskedProfiles = jest.fn().mockResolvedValue(bundle);
   const manager = { exportMaskedProfiles } as unknown as ContextManager;

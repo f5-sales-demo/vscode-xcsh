@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { contextSelector } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { contextSelector } from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import type { ContextManager } from '../config/contextManager';
 import { showInfo } from '../utils/errors';

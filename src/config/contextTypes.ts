@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
 import { createHash } from 'node:crypto';
-import type { ContextHandoff, DelegatedTenant } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import type { DelegatedTenant, LoginHandoff } from '@f5-sales-demo/xcsh-f5-core/login';
 import type * as vscode from 'vscode';
 import type { XCSHClient } from '../api/client';
 
@@ -47,8 +47,8 @@ export interface ContextManagerInterface {
   getActiveContext(): Promise<XCSHContext | null>;
   getContexts(): Promise<XCSHContext[]>;
   getClient(contextName: string): Promise<XCSHClient>;
-  getHandoff?(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }>;
-  getLaunchHandoff?(): Promise<ContextHandoff & { revision: number; inheritedNamespace?: string }>;
+  getHandoff?(): Promise<LoginHandoff & { revision: number; inheritedNamespace?: string }>;
+  getLaunchHandoff?(): Promise<LoginHandoff & { revision: number; inheritedNamespace?: string }>;
   /** Whether the user has explicitly activated a context this session (session gate). */
   isSessionActivated(): boolean;
   onDidChangeContext: vscode.Event<void>;

@@ -210,8 +210,8 @@ describe('XcshPanelProvider', () => {
     });
 
     it.each([
-      ['/context list', 'test-context'],
-      ['/context show', 'Profile ID'],
+      ['/login list', 'test-context'],
+      ['/login show', 'Profile ID'],
       ['/status', 'xcsh** v21.11.4'],
       ['/resources', 'Browse resources'],
     ])('handles %s locally and settles the webview turn', async (text, expectedText) => {
@@ -234,16 +234,16 @@ describe('XcshPanelProvider', () => {
       });
     });
 
-    it('routes bare /context to the native picker without an RPC worker', async () => {
+    it('routes bare /login to the native picker without an RPC worker', async () => {
       const vscodeApi = await import('vscode');
       jest.mocked(vscodeApi.commands.executeCommand).mockClear();
       postMessageMock.mockClear();
 
-      dispatch({ type: 'prompt', text: '/context' });
+      dispatch({ type: 'prompt', text: '/login' });
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(promptMock).not.toHaveBeenCalled();
-      expect(vscodeApi.commands.executeCommand).toHaveBeenCalledWith('xcsh.openContextPicker');
+      expect(vscodeApi.commands.executeCommand).toHaveBeenCalledWith('xcsh.openLoginPicker');
       expect(postMessageMock).toHaveBeenCalledWith({
         type: 'from-extension',
         message: expect.objectContaining({
@@ -257,7 +257,7 @@ describe('XcshPanelProvider', () => {
       getActiveContextMock.mockRejectedValueOnce(new Error('keyring unavailable'));
       postMessageMock.mockClear();
 
-      dispatch({ type: 'prompt', text: '/context' });
+      dispatch({ type: 'prompt', text: '/login' });
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(promptMock).not.toHaveBeenCalled();

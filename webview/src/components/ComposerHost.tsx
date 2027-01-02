@@ -47,7 +47,7 @@ const CATEGORIES: { id: AttachCategory; label: () => string; description: () => 
 // freeze every label to its English-key fallback. (Matches CATEGORIES above.)
 const SLASH_COMMANDS = [
   { command: '/status', label: () => t('Status'), description: () => t('Show integration health') },
-  { command: '/context', label: () => t('Context'), description: () => t('Show active xcsh context') },
+  { command: '/login', label: () => t('Login'), description: () => t('Show active F5 login profile') },
   { command: '/resources', label: () => t('Resources'), description: () => t('Browse current namespace') },
 ];
 

@@ -38,7 +38,7 @@ export function activate(context: vscode.ExtensionContext): void {
   logger = getLogger();
   logger.info('extension.activation.started');
 
-  const contextManager = new ContextManager(context.secrets, context.workspaceState, context.globalState);
+  const contextManager = new ContextManager(context.workspaceState);
   const workspaceFolder = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   contextManager.initFileWatcher(workspaceFolder());
   context.subscriptions.push(contextManager);
@@ -61,8 +61,8 @@ export function activate(context: vscode.ExtensionContext): void {
       contextManager.getNamespaceSelectionContext(true),
     ]);
     await Promise.all([
-      vscode.commands.executeCommand('setContext', 'xcsh.hasActiveContext', Boolean(active)),
-      vscode.commands.executeCommand('setContext', 'xcsh.hasSelectedContext', contextManager.isSessionActivated()),
+      vscode.commands.executeCommand('setContext', 'xcsh.hasActiveLoginProfile', Boolean(active)),
+      vscode.commands.executeCommand('setContext', 'xcsh.hasSelectedLoginProfile', contextManager.isSessionActivated()),
       vscode.commands.executeCommand('setContext', 'xcsh.hasPendingNamespace', Boolean(pending)),
     ]);
   };

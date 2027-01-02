@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { ContextError } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { ContextError } from '@f5-sales-demo/xcsh-f5-core/login';
 import * as vscode from 'vscode';
 import { getEnrichedErrorMessage } from '../api/resourceTypes';
 import { getLogger } from './logger';
@@ -121,7 +121,7 @@ export async function withErrorHandling<T>(
           vscode.l10n.t('Clear Auth Cache'),
         );
         if (action === vscode.l10n.t('Configure Context')) {
-          await vscode.commands.executeCommand('xcsh.editContext');
+          await vscode.commands.executeCommand('xcsh.editLoginProfile');
         } else if (action === vscode.l10n.t('Clear Auth Cache')) {
           await vscode.commands.executeCommand('xcsh.clearAuthCache');
         }

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Robin Mordasiewicz. MIT License.
 
-import { CONTEXT_HANDOFF_ENV, parseContextHandoff, type SavedSelection } from '@f5-sales-demo/xcsh-f5-core/contexts';
+import { LOGIN_HANDOFF_ENV, parseLoginHandoff, type SavedSelection } from '@f5-sales-demo/xcsh-f5-core/login';
 import { contextLaunchEnvironment } from '../../xcsh/contextHandoff';
 
 test('passes the verified selection as metadata and clears conflicting inherited F5 variables', () => {
@@ -14,7 +14,7 @@ test('passes the verified selection as metadata and clears conflicting inherited
       namespace: 'app',
     };
     const env = contextLaunchEnvironment({ selection, suppressInherited: true });
-    expect(parseContextHandoff(env[CONTEXT_HANDOFF_ENV] ?? '').selection).toEqual(selection);
+    expect(parseLoginHandoff(env[LOGIN_HANDOFF_ENV] ?? '').selection).toEqual(selection);
     expect(env.XCSH_API_TOKEN).toBeNull();
     expect(env.XCSH_NAMESPACE).toBeNull();
     expect(env).not.toHaveProperty('XCSH_LOCALE');

@@ -70,7 +70,7 @@ export function registerConflictDiagnostics(context: vscode.ExtensionContext): v
       return;
     }
 
-    const setFields = Object.keys(spec as Record<string, unknown>).filter((key) => {
+    const setFields = Object.keys(spec).filter((key) => {
       const value = (spec as Record<string, unknown>)[key];
       return value !== null && value !== undefined && value !== '';
     });
