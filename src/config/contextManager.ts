@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   ContextError,
+  checkDelegatedAccess,
   DuplicateContextError,
   delegatedApiBase,
   discoverManagedTenants,
@@ -14,6 +15,7 @@ import {
   isSavedContextToken,
   isSensitiveEnvKey,
   type LoginHandoff,
+  type ManagedTenantPage,
   newContextId,
   type PreparedProfileImport,
   ProfileStore,
@@ -482,7 +484,19 @@ export class ContextManager implements ContextManagerInterface, vscode.Disposabl
     signal: AbortSignal,
   ) {
     const { context } = this.reviewScopeSource(source, generation, signal);
-    const page = await discoverManagedTenants(context.apiUrl, context.apiToken, query, cursor, signal);
+    let page: ManagedTenantPage;
+    if (query || cursor) {
+      page = await discoverManagedTenants(context.apiUrl, context.apiToken, query, cursor, signal);
+    } else {
+      const access = await checkDelegatedAccess(context.apiUrl, context.apiToken, signal);
+      if (access.kind === 'available') {
+        page = access.page;
+      } else if (access.kind === 'error') {
+        page = access;
+      } else {
+        page = { kind: 'available', tenants: [] };
+      }
+    }
     this.reviewScopeSource(source, generation, signal);
     return page;
   }
