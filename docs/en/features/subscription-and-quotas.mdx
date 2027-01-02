@@ -6,14 +6,14 @@ sidebar:
 ---
 
 **Subscription** and **Quotas** appear under the selected profile in the **F5 Login Profiles**
-sidebar. Select a context to see the reports for its verified operating or
+sidebar. Apply an F5 login profile to see the reports for its verified operating or
 managed tenant. The reports follow the tenant across namespace changes.
 
 ## Plan Details Dashboard
 
 To view detailed subscription specifications:
 
-1. Below the selected context, choose **Subscription**. You can also run `xcsh.showPlan` from the Command Palette.
+1. Below the active F5 login profile, choose **Subscription**. You can also run `xcsh.showPlan` from the Command Palette.
 2. The extension renders a subscription overview webview detailing:
    - Account tier and licensed entitlements
    - Base service limits
@@ -23,7 +23,7 @@ To view detailed subscription specifications:
 
 Before deploying new services across your tenant, check the available quota for that tenant:
 
-1. Below the selected context, choose **Quotas** (or run `xcsh.showQuotas`).
+1. Below the active F5 login profile, choose **Quotas** (or run `xcsh.showQuotas`).
 2. The quota dashboard visualizes usage percentages against allocated maximums:
 
 ```text

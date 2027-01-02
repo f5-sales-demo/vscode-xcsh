@@ -79,9 +79,6 @@ You can organize your repository with standard directory layouts to manage multi
 
 ```text
 my-infrastructure/
-├── .xcsh/
-│   └── contexts/
-│       └── dev-context.json
 ├── healthchecks/
 │   └── web-hc.yaml
 ├── origin-pools/
@@ -89,5 +86,7 @@ my-infrastructure/
 └── load-balancers/
     └── web-lb.yaml
 ```
+
+Create and select an F5 login profile separately from your manifest repository. Keep the profile and its credentials outside Git.
 
 Because manifests use standard OpenAPI schemas, you can commit configurations to Git, review changes using pull requests, and deploy them directly from Visual Studio Code or continuous integration (CI) workflows.
