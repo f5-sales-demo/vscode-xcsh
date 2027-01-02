@@ -1176,7 +1176,7 @@
   "dependencies": {
     "@f5-sales-demo/pi-resource-management": "26.23.3",
     "@f5-sales-demo/pi-utils": "^23.9.5",
-    "@f5-sales-demo/xcsh-f5-core": "26.23.1",
+    "@f5-sales-demo/xcsh-f5-core": "36.0.1",
     "dompurify": "3.5.1",
     "marked": "^18.1.1",
     "react": "^19.3.1",
@@ -1198,7 +1198,7 @@
     "deepmerge": "npm:@stackline/deepmerge@1.1.0",
     "re2js": "2.9.1",
     "glob": "$glob",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.33",
     "semver@6": "6.3.2",
     "semver@7": "7.8.6",
     "parse5": "8.1.1"
@@ -1227,7 +1227,7 @@
     "@vscode/vsce": "^4.0.0",
     "eslint": "10.13.0",
     "eslint-config-prettier": "10.1.8",
-    "glob": "14.0.7",
+    "glob": "15.0.21",
     "globals": "17.13.0",
     "husky": "^9.1.7",
     "jest": "^30.5.2",

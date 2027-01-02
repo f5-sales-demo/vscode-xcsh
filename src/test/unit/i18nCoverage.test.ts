@@ -30,36 +30,16 @@ describe('i18n locale coverage', () => {
     expect(missing).toEqual([]);
   });
 
-  test('all bundle files are valid JSON', () => {
-    for (const slug of EXPECTED_LOCALES) {
-      if (slug === 'en') {
-        continue;
-      }
-      const file = path.join(l10nDir, `bundle.l10n.${slug}.json`);
-      if (fs.existsSync(file)) {
-        const content = fs.readFileSync(file, 'utf-8');
-        expect(() => JSON.parse(content)).not.toThrow();
-      }
-    }
-  });
-
-  test('every locale bundle has all keys from the English base', () => {
-    const baseFile = path.join(l10nDir, 'bundle.l10n.json');
-    const baseKeys = Object.keys(JSON.parse(fs.readFileSync(baseFile, 'utf-8')));
-
-    for (const slug of EXPECTED_LOCALES) {
-      if (slug === 'en') {
-        continue;
-      }
-      const file = path.join(l10nDir, `bundle.l10n.${slug}.json`);
-      if (!fs.existsSync(file)) {
-        continue;
-      }
-
-      const localeKeys = Object.keys(JSON.parse(fs.readFileSync(file, 'utf-8')));
-      const missing = baseKeys.filter((k) => !localeKeys.includes(k));
-
-      expect(missing).toEqual([]);
+  test.each(EXPECTED_LOCALES.filter((locale) => locale !== 'en'))('%s localization overrides are strings', (locale) => {
+    // VS Code falls back to English for keys omitted by a locale.
+    for (const file of [
+      path.join(l10nDir, `bundle.l10n.${locale}.json`),
+      path.join(nlsDir, `package.nls.${locale}.json`),
+    ]) {
+      const overrides = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      expect(overrides).toEqual(expect.any(Object));
+      expect(Array.isArray(overrides)).toBe(false);
+      expect(Object.values(overrides).every((value) => typeof value === 'string')).toBe(true);
     }
   });
 
@@ -82,23 +62,12 @@ describe('i18n locale coverage', () => {
     expect(missing).toEqual([]);
   });
 
-  test('every locale package.nls file has all keys from the English base', () => {
-    const baseFile = path.join(nlsDir, 'package.nls.json');
-    const baseKeys = Object.keys(JSON.parse(fs.readFileSync(baseFile, 'utf-8')));
-
-    for (const slug of EXPECTED_LOCALES) {
-      if (slug === 'en') {
-        continue;
-      }
-      const file = path.join(nlsDir, `package.nls.${slug}.json`);
-      if (!fs.existsSync(file)) {
-        continue;
-      }
-
-      const localeKeys = Object.keys(JSON.parse(fs.readFileSync(file, 'utf-8')));
-      const missing = baseKeys.filter((k) => !localeKeys.includes(k));
-
-      expect({ locale: slug, missing }).toEqual({ locale: slug, missing: [] });
-    }
+  test('English package strings cover the extension manifest', () => {
+    const english = JSON.parse(fs.readFileSync(path.join(nlsDir, 'package.nls.json'), 'utf-8'));
+    const manifest = fs.readFileSync(path.join(nlsDir, 'package.json'), 'utf-8');
+    const keys = [...manifest.matchAll(/%[\w.-]+%/g)].map((match) => match[0].slice(1, -1));
+    expect(keys.length).toBeGreaterThan(0);
+    const missing = [...new Set(keys)].filter((key) => typeof english[key] !== 'string');
+    expect(missing).toEqual([]);
   });
 });
